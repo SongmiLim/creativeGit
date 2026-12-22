@@ -1,0 +1,26 @@
+{
+  "version": "illustrative-v0",
+  "description": "Placeholder that only shows how the review panel works. It is not a designed rubric.",
+  "criteria": [
+    {
+      "id": "silhouette_a",
+      "label": "A · Silhouette",
+      "definition": "Does the candidate keep the outline and proportions of A?",
+      "requirement": "soft",
+      "sourceRef": "A"
+    },
+    {
+      "id": "material_b",
+      "label": "B · Material & color",
+      "definition": "Does the candidate show the material and color of B?",
+      "requirement": "soft",
+      "sourceRef": "B"
+    },
+    {
+      "id": "coherence",
+      "label": "Visual coherence",
+      "definition": "Is the candidate free of visible defects?",
+      "requirement": "soft"
+    }
+  ]
+}

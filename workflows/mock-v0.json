@@ -1,0 +1,9 @@
+{
+  "version": "mock-v0",
+  "description": "Milestone 1. No AI calls: pre-rendered demo images and example judgments.",
+  "planner": null,
+  "generator": { "adapter": "mock", "parameters": {} },
+  "evaluator": { "adapter": "mock" },
+  "prompt": "passthrough-v0",
+  "rubric": "illustrative-v0"
+}
