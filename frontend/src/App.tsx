@@ -5,6 +5,7 @@ import { ContextMenu } from "./components/ContextMenu";
 import { BranchDialog, ConfirmDialog, ImportDialog, ProjectDialog } from "./components/dialogs";
 import { checkoutTargets, Inspector, type CommitActions } from "./components/Inspector";
 import { Sidebar } from "./components/Sidebar";
+import { MergeView } from "./merge/MergeView";
 import type { AppStatus, Project, RepoState } from "./types";
 import { short } from "./util";
 
@@ -143,22 +144,36 @@ export function App() {
         {!route.sessionId && <button className="primary" onClick={actions.importImage}>＋ Import image</button>}
       </header>
 
-      <main className="workspace">
-        <Sidebar
+      {route.sessionId ? (
+        <MergeView
+          key={route.sessionId}
+          sessionId={route.sessionId}
           repo={repo}
-          onCheckout={(branch) => actions.checkout({ branch })}
-          onNewBranch={() => setModal({ kind: "branch", commitId: repo.head.commitId! })}
-          onOpenSession={actions.openSession}
+          say={say}
+          onError={fail}
+          onBack={(commitId) => {
+            if (commitId) setSelectedId(commitId);
+            go(projectId);
+          }}
         />
-        <CommitGraph
-          repo={repo}
-          selectedId={selectedId}
-          onSelect={setSelectedId}
-          onMenu={(commitId, x, y) => setMenu({ commitId, x, y })}
-          onImport={actions.importImage}
-        />
-        <Inspector repo={repo} commitId={selectedId} actions={actions} />
-      </main>
+      ) : (
+        <main className="workspace">
+          <Sidebar
+            repo={repo}
+            onCheckout={(branch) => actions.checkout({ branch })}
+            onNewBranch={() => setModal({ kind: "branch", commitId: repo.head.commitId! })}
+            onOpenSession={actions.openSession}
+          />
+          <CommitGraph
+            repo={repo}
+            selectedId={selectedId}
+            onSelect={setSelectedId}
+            onMenu={(commitId, x, y) => setMenu({ commitId, x, y })}
+            onImport={actions.importImage}
+          />
+          <Inspector repo={repo} commitId={selectedId} actions={actions} />
+        </main>
+      )}
 
       <footer className="statusbar">
         <span>{repo.commits.length} commits · {repo.branches.length} branches</span>
