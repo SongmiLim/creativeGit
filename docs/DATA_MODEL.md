@@ -1,155 +1,76 @@
 # DATA_MODEL — 데이터 모델
 
-모두 [제안]이다. 원안의 `CreativeCommit`에서 달라진 점은 6장에 정리했다.
+실제 스키마는 `backend/creative_git/db.py`가 기준이다. 여기서는 의미와 규칙을 설명한다.
 
-## 1. 관계
+## 1. 테이블
+
+| 테이블 | 담는 것 | 변경 |
+|---|---|---|
+| `project` | 이름, HEAD(브랜치 또는 커밋 중 하나) | HEAD, 보관 여부 |
+| `asset` | 이미지 정보. ID는 파일의 SHA-256 | **불변** |
+| `commits`, `commit_parent` | 이미지, 메시지, 부모(순서 있음), 출처 세션과 시도 | **불변** |
+| `branch` | 이름과 가리키는 커밋. 첫 커밋 전에는 비어 있음 | 가리키는 커밋 |
+| `merge_session` | 고정된 A와 B, 시작 브랜치와 그 끝, 요청문, 상태 | 끝날 때까지 |
+| `attempt` | 시도 하나의 조건과 결과 전부 | 실행이 끝날 때까지. 작성 중 메모는 예외 |
+| `evaluation` | 기준별 판단과 근거, Rubric 버전, 평가 모델, Mock 여부 | **불변** |
+| `feedback` | 사람의 의견과 기준별 판단 | **불변**(추가만) |
+
+불변 테이블은 SQLite 트리거로 수정과 삭제를 막는다.
+
+## 2. 규칙
+
+| ID | 규칙 | 보장하는 곳 |
+|---|---|---|
+| I1 | 커밋, 부모, 평가, 피드백은 바뀌거나 지워지지 않는다 | 트리거 |
+| I2 | 부모는 먼저 존재해야 하므로 순환이 없다 | 외래 키, 도메인 |
+| I3 | 부모는 최초 커밋 0개, 일반 커밋 1개, 병합 커밋 2개(A, B 순서) | 도메인 |
+| I5 | 병합 커밋의 부모는 세션이 시작될 때의 A와 B다 | 도메인 |
+| I6 | 부모와 브랜치는 같은 프로젝트의 커밋만 가리킨다 | 도메인 |
+| I7 | 브랜치는 끝이 예상과 같을 때만 움직인다 | 조건부 UPDATE |
+| I8 | 세션과 시도는 최대 한 번만 커밋된다 | UNIQUE |
+| I9 | HEAD는 브랜치와 커밋 중 정확히 하나를 가리킨다 | CHECK |
+| I10 | 세션마다 실행 중인 시도는 최대 하나다 | 부분 UNIQUE 인덱스 |
+
+I4는 구현하지 않은 복원·Cherry-pick 규칙이라 뺐고, 번호는 다시 쓰지 않는다.
+
+## 3. 시도에 남는 것
+
+실험을 비교하려면 결과만큼 조건이 중요하다.
+
+| 필드 | 뜻 |
+|---|---|
+| `user_intent` | 그 순간의 요청문. 나중에 세션의 글을 고쳐도 변하지 않는다 |
+| `input_asset_ids` | 엔진에 준 이미지, 순서대로 |
+| `parent_attempt_id` | Revise의 시작 후보 |
+| `repeated_attempt_id` | Regenerate가 반복한 시도 |
+| `feedback_ids` | 이 시도에 반영하도록 넘긴 피드백 |
+| `config` | workflow, 프롬프트, Rubric의 **전체 내용**. 파일을 고쳐도 과거 조건을 알 수 있다 |
+| `actual_prompt` | 실제로 만들어진 지시문 |
+| `model`, `parameters`, `seed`, `is_mock` | 무엇이 만들었나 |
+| `cost`, `duration_ms` | 비용을 모르면 비워 둔다. 0으로 채우지 않는다 |
+| `error` | 실패 이유, 또는 평가만 실패한 이유 |
+
+한 시도는 후보 이미지 하나를 만든다. 가져온 이미지는 `mode = import`이고 설정과 평가가 없다.
+
+## 4. 사람의 판단
+
+- 기준별 판단(동의, 불일치, 모름)은 바꿀 때마다 행이 추가되고 마지막 것이 현재 값이다. 생각이 바뀐 과정도 남는다.
+- AI 평가와 사람의 판단은 다른 테이블에 있어 섞이지 않는다.
+- 사람이 직접 매긴 1~5점(`human_score`)은 저장할 수 있지만 화면은 아직 없다. Rubric을 설계할 때 정한다.
+- 지금 화면은 평가를 먼저 보여 준다. 사람이 먼저 채점하는 방식은 O5에서 정한다.
+
+## 5. 파일
 
 ```
-Project ─┬─ Branch ──head──▶ Commit ◀──parent── Commit
-         ├─ Asset ◀──image──── Commit ──source──▶ Commit (빌려 온 요소)
-         └─ Generation ──▶ Candidate ──▶ Asset
-                 ▲              │
-                 └── Commit 은 Candidate 하나를 선택한 기록
-
-Merge ──▶ Iteration ──▶ Generation, StepRun     (승인하면 Commit 하나가 된다)
-Annotation, Evaluation ──▶ Commit 또는 Candidate   (추가만 가능)
-```
-
-## 2. 테이블
-
-ID는 UUIDv7, 시각은 UTC다. 모든 비용은 USD를 정수 마이크로달러로 저장한다.
-
-### 창작 기록
-
-| 테이블 | 주요 필드 | 변경 |
-|---|---|---|
-| `project` | name, default_branch_id, budget_limit, archived_at | 가능 |
-| `asset` | project_id, sha256, mime, width, height, bytes, origin(`upload`/`generated`/`composite`/`mask`) | 불변 |
-| `commit` | project_id, kind, asset_id, message, intent, candidate_id?, created_at | **불변** |
-| `commit_parent` | commit_id, parent_id, ordinal | **불변** |
-| `commit_source` | commit_id, source_commit_id, element(JSON) | **불변** |
-| `branch` | project_id, name, purpose, head_commit_id, archived_at | 가능 |
-| `branch_event` | branch_id, from_commit_id, to_commit_id, reason | 추가만 |
-
-`commit.kind`: `import`, `generate`, `edit`, `merge`, `restore`
-
-### 생성 기록
-
-| 테이블 | 주요 필드 | 변경 |
-|---|---|---|
-| `generation` | project_id, branch_id, operation, base_commit_id?, recipe(JSON), user_prompt, compiled_prompt, provider, model_id, params(JSON), status, idempotency_key, cost_estimated, cost_actual?, latency_ms?, error? | 완료 전까지 상태와 결과만 |
-| `generation_input` | generation_id, asset_id, role, ordinal, source_commit_id? | 불변 |
-| `candidate` | generation_id, asset_id, ordinal | 불변 |
-| `candidate_decision` | candidate_id, decision(`committed`/`rejected`), reason_code?, note? | 추가만 |
-
-실제 비용을 알 수 없으면 `cost_actual`을 비워 두고 화면에 추정치라고 표시한다. 0으로 채우지 않는다.
-
-### Merge와 실행 기록
-
-| 테이블 | 주요 필드 | 변경 |
-|---|---|---|
-| `merge` | project_id, branch_id, base_commit_id, recipe(JSON), status(`planning`/`running`/`review`/`approved`/`abandoned`), result_commit_id? | 상태와 결과만 |
-| `merge_iteration` | merge_id, ordinal, plan(JSON), trigger(`initial`/`auto`/`human`), feedback?, revision_strategy(JSON)?, based_on_candidate_id?, stop_reason? | 진행 중에만 |
-| `step_run` | iteration_id?, step, input(JSON), output(JSON)?, provider, model_id, prompt_version_id, rubric_version_id?, status, cost, latency_ms, error? | 완료 후 불변 |
-| `config_version` | kind(`prompt`/`rubric`/`workflow`), name, sha256, content | **불변** |
-
-`merge.recipe`는 요소 선택을 바꾸면 새 `merge`를 만든다. 같은 Merge 안의 반복은 모두 같은 목표를 향하므로 서로 비교할 수 있다. `merge_iteration`에는 사용한 Workflow 설정의 `config_version`도 연결한다.
-
-`step_run`은 이미지 생성 외의 모든 AI 호출(분석, 계획, 평가, 수정 전략, Diff)을 기록한다. 이미지 생성은 `generation`이 맡고 `iteration_id`로 연결한다.
-
-### 판단 기록
-
-| 테이블 | 주요 필드 | 변경 |
-|---|---|---|
-| `annotation` | target_type, target_id, kind(`note`/`like`/`dislike`/`failure_reason`), element?, text | 추가만. 삭제는 취소 표시 |
-| `evaluation` | target_type, target_id, evaluator(`human`/`model`), step_run_id?, rubric_version_id, scores(JSON), rationale(JSON), saw_other_scores | 추가만 |
-| `event` | session_id?, type, payload(JSON), created_at | 추가만 |
-
-`evaluation`은 AI와 사람의 점수를 한 행에 합치지 않는다. `saw_other_scores`는 상대의 점수를 보고 매겼는지를 남겨, 일치율을 계산할 때 걸러 낼 수 있게 한다. `event`는 비교 실험용 행동 기록이며 프롬프트 원문을 중복 저장하지 않는다.
-
-Tag와 실험 세션 테이블은 해당 단계에서 추가한다.
-
-## 3. 요소(Element) 구조
-
-Merge, Diff, Evaluation이 같은 요소 목록을 공유한다. 사용자가 고른 요소가 그대로 평가 항목이 되기 때문이다. 목록은 O4의 결정에 따라 바뀐다.
-
-```ts
-type ElementType =
-  | "silhouette" | "color" | "material"
-  | "surface_detail" | "lighting" | "background"
-  | "region"    // 칠한 영역. 예: 얼굴
-  | "custom";   // 직접 입력
-
-interface ElementRef {
-  type: ElementType;
-  label: string;          // "얼굴", "팔 관절"처럼 사용자가 쓰는 말
-  description?: string;
-  maskAssetId?: string;   // region이면 필수
-}
-
-interface MergeRecipe {
-  schemaVersion: 1;
-  baseCommitId: string;
-  elements: {
-    element: ElementRef;
-    source: { kind: "commit"; commitId: string } | { kind: "reinterpret" };
-    hard?: boolean;       // O7의 결정에 따라 사용
-  }[];
-  direction?: string;     // 추가 창작 방향
-}
-```
-
-일반 생성과 편집의 `generation.recipe`는 사용자의 요청과 선택적인 유지 요소만 담는 더 단순한 구조다.
-
-### 모순 검사
-
-모델을 호출하기 전에 코드가 판정한다.
-
-1. 같은 요소가 두 번 나온다(`region`과 `custom`은 `label`까지 같을 때) → 오류
-2. 출처가 하나의 커밋뿐이고 재해석도 없다. 합칠 것이 없다 → 오류
-3. 출처가 다른 영역들이 서로 겹친다 → 경고
-
-금속과 투명 구조처럼 의미가 충돌하는 경우는 여기서 다루지 않는다. AI가 제안하는 F30의 역할이다.
-
-## 4. 불변 조건
-
-| ID | 조건 | 강제 방법 |
-|---|---|---|
-| I1 | 커밋, 부모, 출처는 수정·삭제할 수 없다 | 도메인 + SQLite 트리거 |
-| I2 | 부모는 먼저 존재해야 한다. 따라서 순환이 생길 수 없다 | 외래 키 + 단일 트랜잭션 |
-| I3 | 부모 수: 최초 커밋 0, `merge` 2 이상, 그 외 1 | 도메인 |
-| I4 | `restore`는 출처가 1개다. Cherry-pick을 넣으면 같은 규칙을 쓴다 | 도메인 |
-| I5 | `merge`의 첫 번째 부모는 기준 커밋이고, 모든 출처는 부모에 포함된다 | 도메인 |
-| I6 | 부모, 출처, 에셋은 같은 프로젝트에 속한다 | 도메인 |
-| I7 | 방향의 앞은 `expectedHeadId`가 일치할 때만 이동한다 | 조건부 UPDATE |
-| I8 | 후보 하나는 최대 한 번 커밋된다. 병합 커밋은 승인된 Merge에서만 생긴다 | UNIQUE 제약 + 도메인 |
-
-최초 커밋은 부모가 없는 `import` 또는 `generate`다. 하나의 프로젝트에 최초 커밋이 여럿일 수 있다. 커밋이 없는 방향의 앞은 비어 있다.
-
-### Merge 시점의 방향
-
-합친 결과는 **현재 방향**에 저장된다. 기준 버전이 현재 방향의 앞이 아니면 기준 버전에서 새 방향을 만들도록 안내한다. 이렇게 해야 I5와 "방향은 이어진다"는 규칙이 함께 성립한다. 같은 이유로 과거 버전을 기준으로 편집할 때도 새 방향을 만든다.
-
-## 5. 파일 저장과 삭제
-
-```
-%LOCALAPPDATA%\CreativeGit\
+%LOCALAPPDATA%\CreativeGit\data\
 ├── creative_git.db
-├── assets\ab\cd\<sha256>.png
-└── thumbs\<sha256>_512.webp      (다시 만들 수 있음)
+└── assets\ab\abcd…              원본 그대로
+            abcd….thumb.webp     그래프용 작은 이미지
 ```
 
-- 저장 순서는 임시 파일 → 해시 확인 → 이름 변경 → DB 기록이다. 중간에 실패하면 주인 없는 파일만 남고, 깨진 참조는 생기지 않는다.
-- 파일은 프로젝트끼리 공유될 수 있다. `asset` 행은 프로젝트마다 있고, 파일은 참조가 없을 때만 지운다.
-- 일반 삭제는 보관 처리다. 영구 삭제는 프로젝트 단위로만 제공하며 이때만 I1의 예외를 둔다.
-- 버린 후보도 보관한다. 용량 문제가 실제로 생기면 정리 기능을 추가한다.
+파일을 먼저 쓰고 DB에 기록한다. 중간에 꺼지면 쓰이지 않는 파일이 남을 수는 있어도, 기록된 이미지가 없는 일은 생기지 않는다. 백업할 때는 앱을 끄고 `data` 폴더 전체를 복사한다.
 
-## 6. 원안에서 달라진 점
+## 6. 나중을 위한 자리
 
-| 원안 필드 | 변경 | 이유 |
-|---|---|---|
-| `parentIds` | `commit_parent` 테이블 | 외래 키로 무결성을 보장하고 순서를 보존 |
-| `prompt`, `generationConfig`, `referenceAssetIds` | `generation`으로 이동 | 한 번의 생성에서 후보가 여럿 나오고, 실패한 생성도 기록해야 함 |
-| `preservedElements`, `modifiedElements` | `MergeRecipe.elements` | 검증 가능한 구조가 필요 |
-| `evaluationIds`, `humanFeedback` | 별도 테이블 | 커밋 불변성과 충돌 |
-| (없음) | `commit_source` | "어느 버전의 무엇을 가져왔는가"를 기록 |
+- 세션의 다른 후보를 별도 브랜치로 꺼내기: 시도마다 이미지와 조건이 있으므로 새 테이블 없이 추가할 수 있다.
+- 세 개 이상의 병합: `commit_parent`는 여러 부모를 담을 수 있지만 세션은 A와 B만 가진다.
