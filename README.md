@@ -6,53 +6,69 @@
 
 "Git의 개념을 창작에 적용하면 어떨까?"라는 호기심에서 출발한 개인 프로젝트다. 정답이 없는 시각적 병합을 AI와 사람이 함께 어떻게 개선할 수 있는지 실험한다.
 
-## 현재 상태: Milestone 1 (Mock)
+로그인 없이 브라우저에서 바로 쓴다. 이미지와 이력은 **그 브라우저 안에만** 저장된다.
 
-| 실제로 동작함 | 아직 가짜이거나 없음 |
+## 현재 상태
+
+| 기능 | 상태 |
 |---|---|
-| 이미지 업로드, Commit, Branch, Checkout, 그래프 | **이미지 생성**: 미리 만들어 둔 데모 이미지 3장을 순서대로 보여 준다 |
-| Merge 세션, 시도 기록, 피드백, 승인, 병합 커밋 | **평가**: 손으로 써 둔 예시 문장이다 |
-| 새로고침이나 재시작 후에도 유지, 기록 내보내기 | **AI 모델 연동**: 없음. 외부 호출과 비용이 발생하지 않는다 |
+| 업로드, Commit, Branch, Checkout, Merge, 승인, 기록 내보내기 | 동작함 |
+| **Mock 모드** | 동작함. 데모 이미지 3장을 순서대로 보여 준다. 요청문과 피드백을 **읽지 않는다** |
+| **AI 모드** (Cloudflare Workers AI, FLUX.2 klein 4B) | 코드는 있으나 **실제 호출로 확인하지 않았다.** 키를 넣으면 켜진다 |
+| AI 평가 | 없음. Mock의 평가는 손으로 써 둔 예시 문장이다 |
 
-Mock은 요청문과 피드백을 읽지 않는다. 두 번째 이미지가 첫 번째보다 좋아 보여도 **피드백이 반영된 결과가 아니다.** 측정된 AI 성능도 아직 없다.
+측정된 AI 성능은 아직 없다. Mock의 두 번째 이미지가 더 좋아 보여도 피드백이 반영된 결과가 아니다.
 
-## 실행
+## 로컬 실행
 
-Python 3.12 이상과 Node.js 22 이상이 필요하다. Windows PowerShell 기준이며 저장소 폴더에서 실행한다.
+Node.js 22 이상이 필요하다.
 
 ```powershell
-# 처음 한 번
-py -m venv "$env:LOCALAPPDATA\CreativeGit\venv"
-& "$env:LOCALAPPDATA\CreativeGit\venv\Scripts\python.exe" -m pip install -e "backend[dev]"
-npm --prefix frontend install
-npm --prefix frontend run build
-
-# 실행 → http://127.0.0.1:8000
-& "$env:LOCALAPPDATA\CreativeGit\venv\Scripts\python.exe" -m creative_git
+npm install
+npm run dev      # http://127.0.0.1:5173
 ```
 
-화면 코드를 고칠 때는 서버를 켜 둔 채 다른 터미널에서 `npm --prefix frontend run dev`를 실행하고 http://127.0.0.1:5173 을 연다.
+키 없이 실행하면 Mock 모드만 동작하고 외부 호출이 없다.
 
-### 설정
-
-`.env.example`을 `.env`로 복사해 바꾼다. 없어도 실행된다.
-
-| 변수 | 뜻 | 기본값 |
-|---|---|---|
-| `CREATIVE_GIT_DATA_DIR` | DB와 이미지 위치 | `%LOCALAPPDATA%\CreativeGit\data` |
-| `CREATIVE_GIT_WORKFLOW` | 사용할 `workflows/` 파일 | `mock-v0` |
-
-데이터를 OneDrive 같은 동기화 폴더에 두지 않는다. DB가 잠기거나 손상될 수 있다.
-
-## 사용해 보기
+### 사용해 보기
 
 1. 데모 프로젝트에서 `form-study`가 HEAD다. 보라색 커밋을 **우클릭 → Merge into HEAD**.
 2. 요청문을 적고 **Generate**. 후보를 A, B와 비교한다.
 3. 피드백을 적고 **Revise**(고른 후보에서 수정)하거나 **Regenerate**(같은 조건으로 다시)한다.
-4. 마음에 드는 시도를 골라 **Approve**. 부모가 둘인 커밋이 새 브랜치에 생긴다.
-5. 새 커밋의 **View merge history**에서 과정을 돌아본다.
+4. 마음에 드는 시도를 골라 **Approve**. 부모가 둘인 커밋이 생긴다.
 
-다른 이미지 쌍에는 Mock 결과가 없다. **Import candidate image**로 다른 도구에서 만든 이미지를 넣으면 나머지 흐름을 그대로 쓸 수 있다.
+Mock 모드는 이 데모 쌍에서만 이미지를 만든다. 다른 쌍은 **Import candidate image**로 다른 도구의 결과를 넣어 이어갈 수 있다.
+
+## 무료로 AI 켜기
+
+1. [Cloudflare](https://dash.cloudflare.com)에 **Free 플랜**으로 가입한다. Workers Paid로 올리지 않는다.
+2. 대시보드에서 Account ID를 복사하고, API Tokens의 **Workers AI** 템플릿으로 토큰을 만든다.
+3. 로컬은 `.env.example`을 `.env`로 복사해 채운다. 배포본은 아래 Vercel 설정에 넣는다.
+
+| 환경 변수 | 뜻 | 기본값 |
+|---|---|---|
+| `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | 둘 다 있어야 AI 모드가 켜진다 | 없음 |
+| `AI_DAILY_LIMIT` | 사이트 전체의 하루 AI 호출 수. `0`이면 끈다 | 60 |
+| `AI_DAILY_LIMIT_PER_VISITOR` | 방문자(IP)별 하루 AI 호출 수 | 10 |
+| `CREATIVE_GIT_LIVE_WORKFLOW` | AI 모드가 쓸 `workflows/` 파일 | `baseline-v0` |
+
+키는 서버만 읽는다. 이름을 `VITE_`로 시작하게 바꾸면 브라우저에 노출되므로 바꾸지 않는다.
+
+### 비용이 나오지 않게 하는 장치
+
+1. **확실한 상한:** Cloudflare Free 플랜은 하루 10,000 Neurons를 넘으면 과금하지 않고 [오류를 돌려준다](https://developers.cloudflare.com/workers-ai/platform/pricing/). 가격표로 계산하면 1024×1024 이미지 약 87장이다(실측 아님). 유료 플랜에서는 이 보호가 없다.
+2. **앱의 하루 제한:** 한 사람이 무료 한도를 다 쓰는 것을 늦춘다. 서버 메모리에서 세므로 서버가 재시작되면 초기화되고, 여러 대가 뜨면 따로 센다. 정확한 상한이 아니다.
+3. **Vercel 방화벽(권장):** Hobby에서도 [속도 제한 규칙 1개](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting)를 만들 수 있다. Firewall에서 경로 `/api/merge`, IP별 10분에 10회로 설정한다.
+
+## GitHub와 Vercel로 배포
+
+1. 배포할 코드를 `main`에 합치고 push한다. Vercel은 `main`을 운영 사이트로 배포한다.
+2. Vercel에서 **Add New → Project**로 이 저장소를 가져온다.
+3. **Root Directory `./`** 를 그대로 둔다. Preset, Build Command, Output Directory도 바꿀 필요 없다. 저장소의 `vercel.json`이 Vite, `npm run build`, `dist`로 지정한다.
+4. Environment Variables: Mock만 공개하려면 비워 둔다. 화면에 있는 `EXAMPLE_NAME`은 예시이므로 넣지 않는다. AI를 켜려면 위의 두 Cloudflare 값을 넣는다. 나중에 추가하면 **다시 배포해야** 적용된다.
+5. **Deploy** 후 사이트를 열어 데모 병합을 해 보고, `/api/status`에서 `live`가 `null`(Mock만) 또는 모델 이름인지 확인한다.
+
+이후 `main`에 push할 때마다 자동으로 배포되고, 다른 브랜치는 미리보기 주소가 생긴다.
 
 ## Workflow를 바꾸는 곳
 
@@ -61,30 +77,29 @@ npm --prefix frontend run build
 | 어떤 단계를 어떤 구현으로 실행할지 | `workflows/*.json` |
 | 모델에 보내는 지시문 | `prompts/<버전>/initial.md`, `revise.md` |
 | 평가 기준 | `rubrics/*.json` |
-| 단계의 입출력과 실행 순서 | `backend/creative_git/merge/engine.py` |
-| 실제 모델 연결 | `backend/creative_git/merge/adapters/`에 추가하고 `app.py`의 `build_engine`에 등록 |
+| 단계의 입출력과 실행 순서 | `server/engine.ts` |
+| 다른 모델 연결 | `server/adapters/`에 추가하고 `server/handlers.ts`에 등록 |
 
-파일은 시도할 때마다 새로 읽고, 그때 쓴 내용 전체를 시도 기록에 저장한다. 기존 파일을 고치기보다 새 버전 파일을 만드는 것을 권한다. 자세한 내용은 [ARCHITECTURE](docs/ARCHITECTURE.md)에 있다.
+기존 파일을 고치기보다 새 버전 파일을 만드는 것을 권한다. 자세한 내용은 [ARCHITECTURE](docs/ARCHITECTURE.md)에 있다.
 
 ## 테스트
 
 ```powershell
-& "$env:LOCALAPPDATA\CreativeGit\venv\Scripts\python.exe" -m pytest backend
-npm --prefix frontend test
-npm --prefix frontend run build; npm --prefix frontend run e2e   # Microsoft Edge 필요
+npm test                          # 저장소, Merge, 서버
+npm run build; npm run e2e        # 실제 브라우저. Microsoft Edge 필요
 ```
 
-브라우저 테스트는 임시 데이터를 쓰므로 실제 프로젝트를 건드리지 않는다.
+테스트는 실제 AI를 호출하지 않는다.
 
 ## 한계
 
-- 로그인이 없는 1인용 로컬 앱이다. 서버는 이 컴퓨터에서만 접속할 수 있다.
-- 한 번에 두 커밋만 병합한다. 브랜치와 프로젝트의 이름 변경과 삭제는 없다.
-- `Reset demo`는 이전 데모를 숨기고 새로 만든다. 기록을 지우지 않으므로 디스크 공간은 돌아오지 않는다.
-- 생성 취소는 결과를 쓰지 않겠다는 뜻이다. 실제 모델을 붙이면 이미 시작된 호출의 비용은 나올 수 있다.
-- Windows와 Microsoft Edge에서만 확인했다.
-
-**비용 주의(Milestone 2부터):** 실제 모델은 호출마다 요금이 나온다. 연결하기 전에 제공자 쪽 지출 한도를 먼저 설정한다.
+- 데이터는 한 브라우저에만 있다. 다른 기기나 주소에서는 보이지 않고, **사이트 데이터를 지우면 사라진다.** 브라우저가 스스로 지울 수도 있다. 백업과 복원 기능은 아직 없다. 내보내기 파일에는 이미지가 들어 있지 않다.
+- 생성 중에 탭을 닫으면 그 시도는 실패로 남는다. 저장소 화면으로 돌아가는 것은 괜찮다.
+- 모델에는 이미지를 긴 변 496px로 줄여 보낸다. 이 모델이 512px보다 작은 입력만 받기 때문이다.
+- AI 모드의 공개 운영에 필요한 콘텐츠 검수 기능은 앱에 없다.
+- 한 번에 두 커밋만 병합한다. 이름 변경과 삭제는 없다.
+- Windows의 Microsoft Edge에서만 확인했다.
+- 이전 Python 버전의 데이터(`%LOCALAPPDATA%\CreativeGit`)는 옮겨 오지 않는다. 파일은 그대로 남아 있다.
 
 ## 문서
 

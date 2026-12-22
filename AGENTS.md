@@ -6,7 +6,7 @@
 
 ## 현재 단계
 
-**1단계(Mock Prototype) 구현 완료, 소유자 확인 대기.** 소유자가 모델, 예산, 이미지, 가설을 정하기 전에는 실제 AI를 연동하거나 유료 API를 호출하지 않는다. 고급 Workflow를 미리 구현하지 않는다. 단계가 바뀌면 이 절을 갱신한다.
+**1단계(Mock Prototype) 구현 완료, 웹 배포와 Baseline 준비 중.** AI 어댑터는 있으나 실제 호출은 소유자가 키를 넣은 뒤 함께 확인한다. 무료 범위를 벗어나는 호출이나 요금제 변경은 하지 않는다. 고급 Workflow를 미리 구현하지 않는다. 단계가 바뀌면 이 절을 갱신한다.
 
 ## 역할
 
@@ -43,10 +43,12 @@
 
 ## 코드
 
-- `repository.py`는 Merge와 AI를 몰라야 하고, `merge/engine.py`는 DB와 커밋을 몰라야 한다.
-- 제공자별 코드는 `merge/adapters/` 안에만 둔다. 모델 ID와 파라미터는 workflow 파일에 두고, 어댑터를 고칠 때 공식 문서를 다시 확인한다.
+- `src/store/repository.ts`는 Merge와 AI를 몰라야 하고, `server/`는 이력을 저장하거나 `src/`를 가져오지 않는다.
+- 커밋과 이미지는 추가만 한다. IndexedDB 트랜잭션 안에서는 DB 호출만 `await`한다.
+- `api/`와 `server/`의 상대 경로 import에는 `.js`를 붙인다. TypeScript는 Vercel 함수 빌드 때문에 5.x로 유지한다.
+- 제공자별 코드는 `server/adapters/` 안에만 둔다. 모델 ID와 파라미터는 workflow 파일에 두고, 어댑터를 고칠 때 공식 문서를 다시 확인한다.
 - 바뀐 동작에 테스트를 추가하고 전체 테스트를 실제로 실행한다. UI는 실행 화면에서 확인한다. 못 한 검증은 보고한다.
-- 실행과 테스트 명령은 README에 있다. 서버 API의 응답을 바꾸면 `frontend/src/types.ts`도 고친다.
+- 실행과 테스트 명령은 README에 있다. 서버 응답을 바꾸면 `src/store/engineClient.ts`도 고친다. 새 서버 폴더나 파일을 런타임에 읽으면 `vercel.json`의 `includeFiles`에 추가한다.
 
 ## 커밋
 

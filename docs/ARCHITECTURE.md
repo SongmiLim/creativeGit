@@ -1,57 +1,75 @@
 # ARCHITECTURE — 시스템 구조
 
-Milestone 1에서 실제로 구현된 구조를 설명한다. 아직 없는 것은 없다고 적는다.
+실제로 구현된 구조를 설명한다. 아직 없는 것은 없다고 적는다.
 
 ## 1. 전체 구조
 
 ```
-브라우저 (React)
-   │  /api  JSON, 이미지
-   ▼
-app.py ─────────────── 경로, 입력 형식 검사, 로컬 접속 제한
-   ├─ RepositoryService     커밋, 브랜치, HEAD          ← AI를 전혀 모른다
-   ├─ MergeController       세션, 시도, 피드백, 승인    ← 기록과 규칙
-   │     └─ MergeEngine     단계 실행                   ← DB와 브랜치를 모른다
-   │           ├─ MergePlanner     (선택, 구현 없음)
-   │           ├─ ImageGenerator   (mock)
-   │           └─ Evaluator        (선택, mock)
-   ├─ AssetStore            이미지 검증과 파일 저장
-   └─ Database              SQLite, 트랜잭션
+브라우저 ─────────────────────────────────────────────
+  화면 (src/components, src/merge)
+   └─ api.ts
+       ├─ store/repository.ts    커밋, 브랜치, HEAD         ← AI를 전혀 모른다
+       ├─ store/merges.ts        세션, 시도, 피드백, 승인   ← 기록과 규칙
+       ├─ store/assets.ts        이미지 검증, 축소
+       ├─ store/db.ts            IndexedDB, 트랜잭션
+       └─ store/engineClient.ts  서버 호출. 이미지가 밖으로 나가는 유일한 곳
+                │
+Vercel 함수 ────▼─────────────────────────────────────
+  api/{status,merge,evaluate}.ts   경로만 연결
+   └─ server/handlers.ts     입력 검사, 모드 선택, 호출 제한
+       └─ server/engine.ts   단계 실행              ← 이력을 모르고, 아무것도 저장하지 않는다
+           └─ server/adapters/{mock,cloudflare}.ts
 ```
 
 **왜 이렇게 나눴나**
 
-- **Repository와 Merge를 분리**해서 AI가 실패하거나 바뀌어도 버전 관리는 영향을 받지 않는다.
-- **Controller와 Engine을 분리**해서 Workflow를 바꿔도 기록과 승인 규칙은 그대로다. Engine은 이미지와 글을 받아 후보를 돌려줄 뿐, 커밋이나 브랜치를 바꿀 방법이 없다.
+- **이력은 브라우저, AI는 서버.** DB와 로그인 없이 누구나 쓸 수 있고, API 키는 서버에만 있다.
+- **Repository와 Merge를 분리**해서 AI가 실패하거나 서버가 꺼져도 버전 관리는 동작한다.
+- **Engine은 상태가 없다.** 이미지와 글을 받아 결과만 돌려주므로 커밋이나 브랜치를 바꿀 방법이 없다.
 - **설정을 파일로 분리**해서 코드를 고치지 않고 실험한다.
+
+로컬에서는 `vite.config.ts`가 같은 `server/handlers.ts`를 실행한다. 로컬과 배포본의 API 코드는 하나다.
 
 ## 2. Workflow 교체 지점
 
-`merge/engine.py`의 순서는 `[plan] → generate → [evaluate]`다. 대괄호 단계는 `workflows/*.json`에 적힌 경우에만 실행된다.
+| API | 하는 일 | 실패하면 |
+|---|---|---|
+| `GET /api/status` | 쓸 수 있는 모드와 입력 크기 | — |
+| `POST /api/merge` | `[plan] → generate`. 피드백이 있으면 `revise.md`를 쓴다 | 시도 실패 |
+| `POST /api/evaluate` | 후보를 Rubric으로 평가. workflow에 evaluator가 있을 때만 호출된다 | **이미지는 유지**하고 평가 오류만 기록 |
 
-| 단계 | 받는 것 | 돌려주는 것 | 실패하면 |
-|---|---|---|---|
-| `MergePlanner.plan` | 요청문, 이미지, 피드백 | 자유 형식의 계획(dict) | 시도 실패 |
-| `ImageGenerator.generate` | 완성된 지시문, 이미지, 파라미터 | 이미지, 모델명, seed, 비용 | 시도 실패 |
-| `Evaluator.evaluate` | 요청문, 원본, 후보, Rubric, 계획 | 기준별 판단과 근거 | **이미지는 유지**하고 평가 오류만 기록 |
+생성과 평가를 따로 부르므로 평가가 실패하거나 탭이 닫혀도 이미 받은 이미지는 남는다.
 
-`MergeRequest.images`의 순서는 A, B, (수정일 때) 시작 후보다. 이 값이 기록되는 `inputAssetIds`와 같다.
+| 단계 | 받는 것 | 돌려주는 것 |
+|---|---|---|
+| `MergePlanner.plan` | 요청문, 이미지, 피드백 | 자유 형식의 계획 |
+| `ImageGenerator.generate` | 완성된 지시문, 이미지, 파라미터 | 이미지, 모델명, seed, 비용 |
+| `Evaluator.evaluate` | 요청문, 원본, 후보, Rubric, 계획 | 기준별 판단과 근거 |
+
+이미지 순서는 A, B, (수정일 때) 시작 후보다. 기록되는 `inputAssetIds`와 같다.
+
+### 두 모드
+
+| | Mock | AI |
+|---|---|---|
+| workflow | `mock-v0` | `baseline-v0` (환경 변수로 변경) |
+| 생성 | 준비된 이미지 | Cloudflare FLUX.2 klein 4B |
+| 평가 | 예시 문장 | 없음. Rubric을 설계한 뒤 붙인다 |
+| 켜지는 조건 | 항상 | 서버에 키가 있고 하루 제한이 0이 아닐 때 |
 
 ### 바꾸는 방법
 
-- **지시문 바꾸기:** `prompts/passthrough-v0`을 복사해 새 이름으로 만들고 workflow에서 가리킨다. `{{intent}}`, `{{feedback}}`, `{{plan}}`을 쓸 수 있다.
-- **평가 끄기:** workflow에서 `"evaluator": null`.
-- **모델 붙이기:** `generate` 메서드가 있는 클래스를 `adapters/`에 만들고 `build_engine`에 이름을 등록한 뒤, workflow의 `adapter`에 그 이름을 적는다. 사용자에게 보여 줄 실패는 `EngineError`로 던진다. 다른 예외의 내용은 화면에 나오지 않고 서버 로그에만 남는다.
-- **단계 추가나 순서 변경:** `MergeEngine.run`을 고친다. 15줄 정도의 일반 함수다.
-
-설정이 잘못되면 시도를 만들기 전에 어느 파일이 문제인지 알려 준다.
+- **지시문:** `prompts/baseline-v0`을 복사해 새 이름으로 만들고 workflow에서 가리킨다. `{{intent}}`, `{{feedback}}`, `{{plan}}`을 쓸 수 있다.
+- **모델:** `generate` 메서드가 있는 객체를 `server/adapters/`에 만들고 `createHandlers`에 등록한 뒤, workflow의 `adapter`에 이름을 적는다. 사용자에게 보여 줄 실패는 `stepError`로 던진다. 다른 예외의 내용은 서버 로그에만 남는다.
+- **호출 제한:** 정확한 집계가 필요하면 `UsageLimiter`를 공유 저장소로 구현해 `createHandlers`에 넘긴다.
 
 ### 임시로 정해 둔 것
 
 실험을 위한 출발점일 뿐이며, 소유자가 설계할 부분이다.
 
-- Revise는 요청문 뒤에 **이번 피드백만** 붙인다. 이전 피드백은 넣지 않는다.
-- Revise는 원본 A, B와 고른 후보를 모두 입력으로 준다(O13).
+- `baseline-v0`의 지시문은 "0번 이미지가 A, 1번이 B"라는 설명과 요청문뿐이다.
+- Revise는 A, B, 고른 후보를 모두 입력으로 주고(O13) **이번 피드백만** 넣는다. 이전 피드백은 넣지 않는다.
+- 결과 이미지는 A의 비율을 따른다.
 - `illustrative-v0` Rubric은 화면 확인용 자리 표시다.
 - 피드백 유형(정정, 취향, 새 요구)은 기록만 하고 동작에는 영향을 주지 않는다.
 
@@ -67,9 +85,9 @@ draft ─▶ running ─▶ review ─▶ approved
 ```
 
 - 실행 중에는 새 생성, 승인, Discard를 거부한다. 요청문 수정과 다른 시도 보기는 가능하다.
-- 시도: `running → succeeded | failed | cancelled`. 세션당 실행 중인 시도가 하나뿐임을 DB 제약으로 보장한다.
+- 시도: `running → succeeded | failed | cancelled`. 새 시도를 만드는 트랜잭션에서 세션 상태를 확인하므로 탭이 여러 개여도 하나만 실행된다.
 - 취소한 뒤 늦게 도착한 결과는 기록하되 상태는 `cancelled`로 둔다.
-- 앱이 꺼지면 실행 중이던 시도는 다음 시작 때 실패로 표시한다. **자동으로 다시 실행하지 않는다.** 실제 모델이라면 이미 과금됐을 수 있기 때문이다.
+- 생성은 그 탭에서 진행된다. 탭이 살아 있는 동안 Web Lock을 쥐고 있으므로, 잠금이 없는 실행 중 시도는 버려진 것으로 보고 실패로 표시한다. 이미지를 이미 받았다면 성공으로 살린다. **자동으로 다시 실행하지 않는다.** 이미 무료 한도를 썼을 수 있기 때문이다.
 
 세 가지 생성 방식:
 
@@ -79,7 +97,7 @@ draft ─▶ running ─▶ review ─▶ approved
 | Regenerate | **고른 시도의 것** | 고른 시도와 같음 | 고른 시도와 같음 |
 | Revise | 지금 적힌 것 | A, B, 고른 후보 | 새로 적은 것 |
 
-Regenerate는 입력을 그대로 반복하지만, 지시문 틀과 모델은 **현재 workflow 파일**을 따른다. 파일을 고쳤다면 같은 조건이 아니며, 두 시도의 `config`를 비교하면 알 수 있다.
+Regenerate는 입력을 그대로 반복하지만, 지시문 틀과 모델은 **현재 workflow 설정**을 따른다. 파일을 고쳤다면 같은 조건이 아니며, 두 시도의 `config`를 비교하면 알 수 있다.
 
 ## 4. 승인
 
@@ -93,32 +111,33 @@ Regenerate는 입력을 그대로 반복하지만, 지시문 틀과 모델은 **
 
 | 결정 | 이유 |
 |---|---|
+| Python 서버와 SQLite를 없앰 | Vercel 함수는 파일을 보존하지 않는다. 서버와 화면이 같은 언어라 타입도 공유한다 |
+| Next.js 대신 Vite + `/api` | 화면이 하나인 앱이라 서버 렌더링이 필요 없고, 기존 화면 코드를 그대로 쓴다 |
 | 실제 Git을 쓰지 않음 | 시도, 평가, 피드백은 Git 객체로 표현하기 어색하다 |
-| React Flow 대신 직접 그린 SVG | 카드와 연결선뿐이고 노드 편집이 없다. 배치는 30줄 정도의 순수 함수다 |
-| SQLAlchemy, Alembic 없음 | 테이블 9개를 한 프로세스가 쓴다. 스키마 버전은 `user_version`으로 확인한다. 스키마를 처음 바꿀 때 이전 방법이 필요하다 |
-| 상태 관리 라이브러리, Tailwind 없음 | 화면이 둘이고 서버가 상태의 기준이다 |
-| LangGraph 없음 | 단계가 정해진 짧은 순서다. 모델이 다음 행동을 골라야 할 때 다시 검토한다 |
-| 진행 상태는 0.6초마다 조회 | 로컬 서버라 충분하다 |
+| React Flow, 상태 관리 라이브러리, Tailwind 없음 | 화면이 둘이고 IndexedDB가 상태의 기준이다 |
+| 의존성은 `idb` 하나 추가 | IndexedDB를 Promise로 쓰는 얇은 래퍼 |
+| TypeScript 5.9로 고정 | TypeScript 7을 쓰면 Vercel 함수 빌드가 실패했다(CLI 48.12.1로 확인) |
 
-## 6. 보안
+## 6. 보안과 비용
 
-- 127.0.0.1에만 열린다. 로그인이 없으므로 Host와 Origin을 검사해 다른 웹사이트가 보낸 요청을 막는다.
-- 업로드는 확장자가 아니라 실제로 디코딩해 확인한다(PNG, JPEG, WebP / 20MB / 5천만 픽셀).
-- API 키는 서버 환경 변수에만 둔다. 브라우저로 보내는 값에 포함하지 않는다. 지금은 키가 없다.
-- 실제 모델을 붙일 때 이미지 속 글자를 명령으로 따르지 않도록 지시문에서 구분해야 한다. **아직 구현되지 않았다.**
+- 키는 서버 환경 변수에만 있다. 상태 API와 오류 메시지에 나오지 않는지 테스트한다.
+- 서버는 형식, 크기, 글자 수를 검사한 뒤에만 모델을 부른다. 실패해도 자동으로 재시도하지 않는다.
+- 다른 웹사이트가 방문자의 브라우저로 보내는 요청은 Origin을 검사해 막는다. 브라우저가 아닌 프로그램의 직접 호출은 막지 못하므로 호출 제한이 필요하다.
+- 비용 상한은 [README](../README.md)에 설명한 세 단계다. 확실한 것은 Cloudflare Free 플랜뿐이다.
+- 업로드한 원본은 브라우저를 떠나지 않는다. AI 모드에서만 축소본과 요청문이 Vercel을 거쳐 Cloudflare로 간다. 이 서버는 저장하지 않는다.
+- 이미지 속 글자를 지시로 읽을 수 있는 언어 모델은 아직 쓰지 않는다. Planner나 Evaluator를 붙일 때 대비해야 한다.
 
-## 7. Milestone 2에서 확인할 것
+## 7. 확인하지 못한 것
 
-- 모델의 다중 참조, 편집, 마스크, seed 지원 여부. 2026-12-23에 공식 문서에서 확인한 내용은 [POC_PLAN](POC_PLAN.md) 12장에 있다.
-- **예산 상한이 아직 없다.** 실제 어댑터를 켜기 전에 넣어야 한다.
-- 취소해도 이미 시작된 호출은 멈추지 않는다. 시간 제한은 어댑터가 정해야 한다.
+- **실제 Cloudflare 호출.** 요청 형식은 2026-12-23 공식 문서를 따랐고 응답은 가짜로 시험했다. 응답 형식, 한국어 요청의 이해도, 품질은 키를 넣은 뒤 확인해야 한다.
+- **실제 Vercel 배포.** 로컬에서 Vercel CLI 48.12.1로 빌드하고, 만들어진 함수 세 개를 Mock 모드로 실행해 확인했다.
 
 ## 8. 테스트
 
 | 대상 | 위치 | 확인하는 것 |
 |---|---|---|
-| 저장소, Merge, 엔진 | `backend/tests` | 불변성, HEAD와 브랜치 이동, 중복 승인, 충돌, 실패 복구, 재시작, 단계 교체 |
-| 그래프 배치 | `frontend/src/*.test.ts` | 카드가 겹치지 않음, 분기와 병합 |
-| 전체 흐름 | `frontend/e2e` | 실제 브라우저와 서버로 Merge부터 승인까지, 새로고침, 취소, 가져오기, 키보드 |
+| 저장소, Merge | `tests/repository.test.ts`, `merges.test.ts` | HEAD와 브랜치 이동, 두 탭의 충돌, 중복 승인, 취소, 닫힌 탭 복구 |
+| 서버 | `tests/server.test.ts` | 입력 검사, 호출 제한, 설정 오류, 키 비노출, Cloudflare 요청 형식 |
+| 전체 흐름 | `e2e` | 실제 브라우저에서 Merge부터 승인까지, 새로고침, 가져오기, 키보드, AI 모드(가짜 응답) |
 
-새 단계는 `test_merge.py`의 `FakeGenerator`처럼 가짜 구현을 끼워 유료 호출 없이 시험한다. 생성 품질은 자동 테스트가 아니라 [실험](EXPERIMENTS.md)에서 확인한다.
+생성 품질은 자동 테스트가 아니라 [실험](EXPERIMENTS.md)에서 확인한다.
