@@ -155,6 +155,7 @@ legend { font-size: 12px; font-weight: 600; padding: 0 4px; }
 .panel:first-of-type { border-right: 1px solid var(--line); }
 .panel:last-of-type { border-left: 1px solid var(--line); }
 .source { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; }
+.source .tag { flex: none; }
 .source .preview { aspect-ratio: 16 / 10; }
 .candidate { display: flex; flex-direction: column; gap: 12px; padding: 16px 20px; background: var(--canvas); overflow: auto; }
 .candidate > .row { min-height: 32px; }
