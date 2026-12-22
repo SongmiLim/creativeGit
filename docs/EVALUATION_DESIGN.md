@@ -1,6 +1,6 @@
 # EVALUATION_DESIGN — 평가와 Rubric 설계
 
-**소유자 문서.** Rubric의 항목, 점수 기준, 가중치는 소유자가 정한다. 에이전트가 `rubrics/rubric_v1.json`의 내용을 임의로 채우지 않는다.
+**소유자 문서.** Rubric의 항목, 점수 기준, 가중치는 소유자가 정한다. `rubrics/illustrative-v0.json`은 화면 확인용 자리 표시이며 설계된 Rubric이 아니다.
 
 ## 1. 정해진 원칙 [확정]
 
