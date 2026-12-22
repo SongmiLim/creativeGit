@@ -1,8 +1,10 @@
 # POC_PLAN — 기술 검증 계획
 
+> **참고 자료.** 순서가 바뀌어 첫 실제 호출은 별도 PoC 스크립트가 아니라 앱의 Baseline(E0)으로 한다([ROADMAP](ROADMAP.md)). 이 문서의 조건, 표본, 비용 계산은 E0~E4를 설계할 때 재료로 쓴다. 실행 시점과 "1~6차 실험" 표현은 이전 계획 기준이다.
+
 **아직 실행하지 않았다.** 모두 [제안]이다. 기준값과 표본 크기는 첫 유료 호출 전에 소유자가 확정하고, 결과를 본 뒤에는 바꾸지 않는다. 결과는 `docs/POC_RESULTS.md`에 기록한다.
 
-PoC는 "만들 만한가"를 빠르게 확인하고, [EXPERIMENT_PLAN](EXPERIMENT_PLAN.md)의 1~6차 실험은 "무엇이 개선했나"를 비교한다.
+PoC는 "만들 만한가"를 빠르게 확인하고, [EXPERIMENTS](EXPERIMENTS.md)의 1~6차 실험은 "무엇이 개선했나"를 비교한다.
 
 | PoC | 실행 시점 |
 |---|---|
@@ -45,7 +47,7 @@ PoC는 "만들 만한가"를 빠르게 확인하고, [EXPERIMENT_PLAN](EXPERIMEN
 
 ### 모델
 
-Google `gemini-nano-banana-3`와 OpenAI `gpt-image-2.6-flare`로 시작한다. BFL `flux-2-pro`는 둘 다 기준에 못 미칠 때의 예비다. 선정 근거는 [ARCHITECTURE](ARCHITECTURE.md) 4장에 있다.
+Google `gemini-nano-banana-3`와 OpenAI `gpt-image-2.6-flare`로 시작한다. BFL `flux-2-pro`는 둘 다 기준에 못 미칠 때의 예비다. 선정 근거는 12장에 있다.
 
 ## 3. 판정 기준 (초안)
 
@@ -221,3 +223,15 @@ $0.0336은 `gemini-nano-banana-3`의 1K 공식 가격이고, $0.134는 `gemini-3
 - 갱신: ARCHITECTURE 4·5장, DATA_MODEL 3장, REQUIREMENTS의 Q1·Q2
 
 이미지 원본은 용량 때문에 저장소에 넣지 않고 대표 사례만 넣는다.
+
+## 12. 후보 모델 (2026-12-23 공식 문서 기준)
+
+| | Google `gemini-nano-banana-3` | OpenAI `gpt-image-2.6-flare` / `-sunburst` | BFL `flux-2-pro` |
+|---|---|---|---|
+| 참조 이미지 | 최대 14장 | 상한 명시 없음 | API 최대 8장 |
+| 마스크 | 하드 마스크(마스크 밖 보존) | 지원하지만 정확히 따르지 않을 수 있음 | FLUX.2 문서에 명시 없음 |
+| 1K 이미지 가격 | $0.0336 | 장당 가격 명시 없음(출력 토큰 $30/1M) | 금액을 확인하지 못함 |
+| Seed | 명시 없음 | 명시 없음 | 명시 없음 |
+| 무료 API | 없음 | 명시 없음 | 없음 |
+
+출처: Google [이미지](https://aistudio.google.com/docs/image-generation)·[가격](https://aistudio.google.com/docs/pricing), OpenAI [이미지](https://developers.openai.com/api/docs/guides/image-generation)·[가격](https://developers.openai.com/api/docs/pricing), BFL [개요](https://docs.bfl.ai/flux_2/flux2_overview)·[편집](https://docs.bfl.ai/flux_2/flux2_image_editing). 일부는 요약을 거쳐 확인했으므로 어댑터를 만들기 직전에 다시 확인한다.
