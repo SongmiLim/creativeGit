@@ -1,6 +1,7 @@
 {
   "version": "mock-v0",
-  "description": "Milestone 1. No AI calls: pre-rendered demo images and example judgments.",
+  "description": "No AI calls: pre-rendered demo images and example judgments.",
+  "inputMaxSide": 496,
   "planner": null,
   "generator": { "adapter": "mock", "parameters": {} },
   "evaluator": { "adapter": "mock" },

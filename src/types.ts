@@ -1,0 +1,105 @@
+// Shapes shared by the store and the screens.
+import type { MergeConfig } from "../server/config";
+import type { EvaluationRow } from "../server/engine";
+
+export type { EvaluationRow };
+
+export type Commit = {
+  id: string;
+  assetId: string;
+  parents: string[]; // merge commits: [A, B]
+  message: string;
+  createdAt: string;
+  mergeSessionId: string | null;
+  acceptedAttemptId: string | null;
+};
+
+export type Branch = { name: string; commitId: string | null };
+
+export type SessionStatus = "draft" | "running" | "review" | "error" | "approved" | "cancelled";
+
+export type SessionSummary = {
+  id: string;
+  baseCommitId: string;
+  incomingCommitId: string;
+  status: SessionStatus;
+  userIntent: string;
+  attemptCount: number;
+};
+
+export type Project = { id: string; name: string; isDemo: boolean };
+
+export type RepoState = {
+  project: Project;
+  head: { branch: string | null; commitId: string | null };
+  branches: Branch[];
+  commits: Commit[]; // oldest first
+  sessions: SessionSummary[]; // most recently used first
+};
+
+export type Judgment = "agree" | "disagree" | "unsure";
+export type FeedbackType = "correction" | "preference" | "new_requirement";
+
+export type Feedback = {
+  id: string;
+  type: FeedbackType | "judgment";
+  criterionId: string | null;
+  judgment: Judgment | null;
+  text: string;
+  createdAt: string;
+};
+
+export type Evaluation = { rubricVersion: string; evaluatorModel: string; isMock: boolean; rows: EvaluationRow[] };
+
+export type Mode = "mock" | "live";
+
+/** One try at a merge, with everything needed to explain or repeat it. */
+export type Attempt = {
+  id: string;
+  number: number;
+  mode: "initial" | "regenerate" | "revise" | "import";
+  status: "running" | "succeeded" | "failed" | "cancelled";
+  parentAttemptId: string | null; // candidate used as the starting image
+  repeatedAttemptId: string | null; // attempt whose conditions were reused
+  userIntent: string; // the request as it was at this moment
+  usedFeedbackIds: string[];
+  inputAssetIds: string[]; // in the order given to the model
+  config: MergeConfig | null; // full workflow, prompt and rubric contents
+  assetId: string | null;
+  isMock: boolean;
+  model: string | null;
+  parameters: Record<string, unknown> | null;
+  seed: number | null;
+  actualPrompt: string | null;
+  plan: Record<string, unknown> | null;
+  cost: number | null; // USD; null = unknown
+  durationMs: number | null;
+  error: string | null;
+  draftNote: string;
+  createdAt: string;
+  evaluation: Evaluation | null;
+  feedback: Feedback[]; // append-only
+};
+
+type SourceCommit = { id: string; assetId: string; message: string };
+
+export type Session = {
+  id: string;
+  projectId: string;
+  base: SourceCommit;
+  incoming: SourceCommit;
+  startBranch: string | null;
+  startTip: string;
+  userIntent: string;
+  status: SessionStatus;
+  selectedAttemptId: string | null;
+  mergedCommitId: string | null;
+  createdAt: string;
+  updatedAt: string;
+  currentBranchProblem: string | null; // why "current branch" is unavailable
+  attempts: Attempt[];
+};
+
+export type ModeInfo = { workflow: string; inputMaxSide: number; model: string };
+/** GET /api/status. `live` is null when the server has no AI credentials. */
+export type AppStatus = { mock: ModeInfo; live: ModeInfo | null };

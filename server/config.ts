@@ -1,0 +1,99 @@
+// Loads workflows/, prompts/ and rubrics/. The full contents are returned with every result, so
+// the browser can store exactly what produced each attempt.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { configError } from "./errors.js";
+
+export type StepSpec = { adapter: string; parameters?: Record<string, unknown> };
+export type Workflow = {
+  version: string;
+  description?: string;
+  inputMaxSide: number; // the browser shrinks input images to this many pixels
+  planner: StepSpec | null;
+  generator: StepSpec;
+  evaluator: StepSpec | null;
+  prompt: string;
+  rubric: string | null;
+};
+export type Criterion = { id: string; label: string; definition: string; requirement: "hard" | "soft"; sourceRef?: string };
+export type Rubric = { version: string; criteria: Criterion[] };
+export type MergeConfig = {
+  workflow: Workflow;
+  promptVersion: string;
+  prompts: { initial: string; revise: string };
+  rubric: Rubric | null;
+};
+
+const PLACEHOLDER = /\{\{(\w+)\}\}/g;
+const PROMPT_VARIABLES = new Set(["intent", "feedback", "plan"]);
+
+function read(root: string, path: string): string {
+  try {
+    return readFileSync(join(root, path), "utf8").replace(/\r\n/g, "\n");
+  } catch {
+    throw configError(`Missing file: ${path}`);
+  }
+}
+
+function readJson(root: string, folder: string, version: string): Record<string, any> {
+  const path = `${folder}/${version}.json`;
+  let value;
+  try {
+    value = JSON.parse(read(root, path));
+  } catch (error) {
+    throw error instanceof SyntaxError ? configError(`${path}: ${error.message}`) : error;
+  }
+  if (value?.version !== version) throw configError(`${path}: "version" must be "${version}"`);
+  return value;
+}
+
+function readRubric(root: string, version: string): Rubric {
+  const rubric = readJson(root, "rubrics", version);
+  const where = `rubrics/${version}.json`;
+  if (!Array.isArray(rubric.criteria) || !rubric.criteria.length) {
+    throw configError(`${where}: "criteria" must be a non-empty list`);
+  }
+  for (const item of rubric.criteria) {
+    for (const key of ["id", "label", "definition"]) {
+      if (typeof item?.[key] !== "string") throw configError(`${where}: every criterion needs a text "${key}"`);
+    }
+    if (!["hard", "soft"].includes(item.requirement)) {
+      throw configError(`${where}: ${item.id}: "requirement" must be "hard" or "soft"`);
+    }
+  }
+  if (new Set(rubric.criteria.map((c: Criterion) => c.id)).size !== rubric.criteria.length) {
+    throw configError(`${where}: criterion ids must be unique`);
+  }
+  return rubric as Rubric;
+}
+
+export function loadConfig(root: string, version: string): MergeConfig {
+  const where = `workflows/${version}.json`;
+  const workflow = readJson(root, "workflows", version) as Workflow;
+  for (const step of ["planner", "generator", "evaluator"] as const) {
+    if (workflow[step] == null && step !== "generator") workflow[step] = null;
+    else if (typeof workflow[step]?.adapter !== "string") throw configError(`${where}: "${step}" needs an "adapter"`);
+  }
+  if (!Number.isInteger(workflow.inputMaxSide) || workflow.inputMaxSide < 64 || workflow.inputMaxSide > 1024) {
+    throw configError(`${where}: "inputMaxSide" must be a whole number from 64 to 1024`);
+  }
+  const prompt = (name: string) => {
+    const path = `prompts/${workflow.prompt}/${name}.md`;
+    const text = read(root, path).trim();
+    for (const [, variable] of text.matchAll(PLACEHOLDER)) {
+      if (!PROMPT_VARIABLES.has(variable!)) throw configError(`${path}: unknown variable {{${variable}}}`);
+    }
+    return text;
+  };
+  if (workflow.evaluator && !workflow.rubric) throw configError(`${where}: an evaluator needs a rubric`);
+  return {
+    workflow,
+    promptVersion: workflow.prompt,
+    prompts: { initial: prompt("initial"), revise: prompt("revise") },
+    rubric: workflow.rubric ? readRubric(root, workflow.rubric) : null,
+  };
+}
+
+/** One pass, so text typed by the user is never treated as a template. */
+export const renderPrompt = (template: string, values: { intent: string; feedback: string; plan: string }) =>
+  template.replace(PLACEHOLDER, (_, name: keyof typeof values) => values[name] ?? "").trim();

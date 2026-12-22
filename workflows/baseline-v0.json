@@ -1,0 +1,13 @@
+{
+  "version": "baseline-v0",
+  "description": "Baseline proposal: A, B and the request go straight to the image model. No plan, no AI evaluation.",
+  "inputMaxSide": 496,
+  "planner": null,
+  "generator": {
+    "adapter": "cloudflare",
+    "parameters": { "model": "@cf/black-forest-labs/flux-2-klein-4b", "maxSide": 1024 }
+  },
+  "evaluator": null,
+  "prompt": "baseline-v0",
+  "rubric": null
+}

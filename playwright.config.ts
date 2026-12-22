@@ -1,0 +1,23 @@
+import { defineConfig } from "@playwright/test";
+
+const port = Number(process.env.PW_PORT ?? 8123);
+
+// Each test gets a fresh browser profile, so tests never see each other's data or yours.
+export default defineConfig({
+  testDir: "e2e",
+  fullyParallel: true,
+  workers: 4,
+  timeout: 30_000,
+  use: {
+    baseURL: `http://127.0.0.1:${port}`,
+    channel: process.env.PW_CHANNEL ?? "msedge", // already installed on Windows
+    viewport: { width: 1440, height: 900 },
+    trace: "retain-on-failure",
+  },
+  webServer: {
+    command: `npx vite preview --port ${port} --strictPort`,
+    url: `http://127.0.0.1:${port}/api/status`,
+    env: { CLOUDFLARE_ACCOUNT_ID: "", CLOUDFLARE_API_TOKEN: "" }, // never calls real AI, whatever .env says
+    reuseExistingServer: false,
+  },
+});
