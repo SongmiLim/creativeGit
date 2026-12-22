@@ -1,0 +1,84 @@
+import { useState } from "react";
+import type { RepoState } from "../types";
+import { branchesAt, formatDate, short } from "../util";
+import { Lightbox, Thumb } from "./ui";
+
+export type CommitActions = {
+  checkout: (target: { branch: string } | { commitId: string }) => void;
+  branch: (commitId: string) => void;
+  merge: (commitId: string) => void;
+  openSession: (sessionId: string) => void;
+  importImage: () => void;
+};
+
+/** Branches here if there are any, otherwise the bare commit (detached HEAD). */
+export function checkoutTargets(repo: RepoState, commitId: string) {
+  const targets = branchesAt(repo, commitId)
+    .filter((name) => name !== repo.head.branch)
+    .map((name) => ({ label: `Checkout ${name}`, target: { branch: name } }));
+  if (targets.length || commitId === repo.head.commitId) return targets;
+  return [{ label: "Checkout (detached HEAD)", target: { commitId } }];
+}
+
+export function Inspector({ repo, commitId, actions }: { repo: RepoState; commitId: string | null; actions: CommitActions }) {
+  const [zoomed, setZoomed] = useState(false);
+  const commit = repo.commits.find((c) => c.id === commitId);
+  if (!commit) return <aside className="inspector" aria-label="Commit inspector"><p className="hint">Select a commit to see its details.</p></aside>;
+
+  const isHead = commit.id === repo.head.commitId;
+  const session = repo.sessions.find((s) => s.id === commit.mergeSessionId);
+  const head = repo.commits.find((c) => c.id === repo.head.commitId);
+  const parents = commit.parents.map((id) => repo.commits.find((c) => c.id === id)!);
+
+  return (
+    <aside className="inspector" aria-label="Commit inspector">
+      <div className="row">
+        <span className="label">Commit inspector</span>
+        <span className="spacer" />
+        {isHead && <span className="tag green">HEAD</span>}
+      </div>
+      <button className="image-button" onClick={() => setZoomed(true)} aria-label="View full size">
+        <Thumb assetId={commit.assetId} alt={commit.message} className="preview" />
+      </button>
+      <h2>{commit.message}</h2>
+      <dl>
+        <dt>ID</dt>
+        <dd className="mono" title={commit.id}>{short(commit.id)}</dd>
+        <dt>Created</dt>
+        <dd>{formatDate(commit.createdAt)}</dd>
+        <dt>Branches</dt>
+        <dd>{branchesAt(repo, commit.id).join(", ") || "—"}</dd>
+        <dt>Parents</dt>
+        <dd>
+          {parents.length === 0 && "— (first commit)"}
+          {parents.map((parent, i) => (
+            <div key={parent.id}>{parents.length > 1 && (i === 0 ? "A · " : "B · ")}<span className="mono">{short(parent.id)}</span> {parent.message}</div>
+          ))}
+        </dd>
+        {session && (
+          <>
+            <dt>Request</dt>
+            <dd>{session.userIntent || "—"}</dd>
+            <dt>Attempts</dt>
+            <dd>{session.attemptCount}</dd>
+          </>
+        )}
+      </dl>
+      <div className="actions">
+        {session && <button className="primary" onClick={() => actions.openSession(session.id)}>View merge history</button>}
+        {!isHead && head && (
+          <>
+            <button className={session ? "" : "primary"} onClick={() => actions.merge(commit.id)}>⑂ Merge into HEAD</button>
+            <p className="hint">A (HEAD): {head.message}<br />B: {commit.message}</p>
+          </>
+        )}
+        {checkoutTargets(repo, commit.id).map(({ label, target }) => (
+          <button key={label} onClick={() => actions.checkout(target)}>↪ {label}</button>
+        ))}
+        {isHead && <button onClick={actions.importImage}>＋ Commit new image</button>}
+        <button onClick={() => actions.branch(commit.id)}>＋ Create branch here</button>
+      </div>
+      {zoomed && <Lightbox assetId={commit.assetId} title={commit.message} onClose={() => setZoomed(false)} />}
+    </aside>
+  );
+}
