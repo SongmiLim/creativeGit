@@ -115,8 +115,11 @@ def test_approving_an_older_candidate_uses_that_image(client, jobs, session):
     s = generate(client, jobs, s)
     first, second = s["attempts"]
     assert first["assetId"] != second["assetId"]
+    client.patch(f"/api/sessions/{s['id']}", json={"userIntent": "edited afterwards"})
     approve(client, s, first["id"])
-    assert repo(client, s)["commits"][-1]["assetId"] == first["assetId"]
+    after = repo(client, s)
+    assert after["commits"][-1]["assetId"] == first["assetId"]
+    assert after["sessions"][0]["userIntent"] == first["userIntent"]
 
 
 def test_second_approval_is_rejected(client, jobs, session):

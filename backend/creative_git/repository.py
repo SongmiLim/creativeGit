@@ -158,7 +158,10 @@ class RepositoryService:
                 "SELECT * FROM branch WHERE project_id=? ORDER BY created_at, name", (project_id,)
             )
             sessions = con.execute(
-                """SELECT s.*, (SELECT COUNT(*) FROM attempt a WHERE a.session_id = s.id) AS attempts
+                """SELECT s.*, (SELECT COUNT(*) FROM attempt a WHERE a.session_id = s.id) AS attempts,
+                     -- The text may have been edited after the accepted candidate was made.
+                     (SELECT a.user_intent FROM attempt a JOIN commits c
+                        ON c.accepted_attempt_id = a.id WHERE a.session_id = s.id) AS accepted_intent
                    FROM merge_session s WHERE project_id=? ORDER BY updated_at DESC""",
                 (project_id,),
             )
@@ -184,7 +187,8 @@ class RepositoryService:
                     {
                         "id": s["id"], "baseCommitId": s["base_commit_id"],
                         "incomingCommitId": s["incoming_commit_id"], "status": s["status"],
-                        "userIntent": s["user_intent"], "attemptCount": s["attempts"],
+                        "userIntent": s["accepted_intent"] or s["user_intent"],
+                        "attemptCount": s["attempts"],
                     }
                     for s in sessions
                 ],
