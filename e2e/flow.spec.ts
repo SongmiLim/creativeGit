@@ -207,6 +207,24 @@ test("AI mode sends shrunk images, says where they go, and shows the result with
   await expect(page.getByText(/no AI/).first()).toBeVisible();
 });
 
+test("generating waits until the server says whether AI is on, even if the first check fails", async ({ page }) => {
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  let checks = 0;
+  await page.route("**/api/status", async (route) => {
+    if (++checks === 1) return route.fulfill({ status: 503, json: { code: "server", message: "Try later." } });
+    await answered;
+    return route.fulfill({ json: { mock: { workflow: "mock-v0", inputMaxSide: 496, model: "mock" }, live: { workflow: "baseline-v0", inputMaxSide: 496, model: "@cf/x/fake-model" } } });
+  });
+  await page.reload();
+  await openDemoMerge(page);
+  await expect(page.getByText(/Checking whether AI/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Generate" })).toBeDisabled();
+  answer();
+  await expect(page.getByRole("button", { name: "Generate" })).toBeEnabled({ timeout: 10_000 });
+  await expect(page.getByRole("button", { name: "AI", exact: true })).toHaveAttribute("aria-pressed", "true");
+});
+
 test("a used-up AI limit is explained and keeps the request", async ({ page }) => {
   await fakeLiveServer(page, { status: 429, body: { code: "daily_limit", message: "You have used today's 10 AI generations." } });
   await openDemoMerge(page);

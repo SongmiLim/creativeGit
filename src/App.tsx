@@ -59,7 +59,24 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    api.status().then(setStatus).catch(fail);
+    // Generating waits for this answer, so keep asking until the server replies.
+    let timer = 0;
+    let stopped = false;
+    const ask = async (first: boolean) => {
+      try {
+        const value = await api.status();
+        if (!stopped) setStatus(value);
+      } catch (error) {
+        if (stopped) return;
+        if (first) fail(error);
+        timer = window.setTimeout(ask, 5000, false);
+      }
+    };
+    ask(true);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
   }, [fail]);
 
   // Reload on every route change: a merge may have added commits meanwhile.

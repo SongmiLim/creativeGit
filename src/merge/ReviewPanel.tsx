@@ -17,6 +17,7 @@ type Props = {
   attempt: Attempt; // status is "succeeded"
   readOnly: boolean;
   busy: boolean;
+  canGenerate: boolean; // false until the server has said whether AI is on
   onJudge: (criterionId: string, judgment: Judgment | null) => void;
   saveNote: (note: string) => Promise<unknown>;
   onRevise: (feedback: string, type: FeedbackType) => Promise<void>;
@@ -26,7 +27,7 @@ type Props = {
 };
 
 /** Mounted with key={attempt.id}, so each attempt keeps its own note. */
-export function ReviewPanel({ attempt, readOnly, busy, onJudge, saveNote, onRevise, onRegenerate, onApprove, onError }: Props) {
+export function ReviewPanel({ attempt, readOnly, busy, canGenerate, onJudge, saveNote, onRevise, onRegenerate, onApprove, onError }: Props) {
   const note = useDraft(attempt.draftNote, saveNote, onError);
   const [type, setType] = useState<FeedbackType>("correction");
   const { evaluation } = attempt;
@@ -94,12 +95,12 @@ export function ReviewPanel({ attempt, readOnly, busy, onJudge, saveNote, onRevi
           </select>
           <div className="split">
             <button
-              disabled={busy || attempt.mode === "import"}
+              disabled={busy || !canGenerate || attempt.mode === "import"}
               title={attempt.mode === "import" ? "Imported images have no conditions to repeat" : "Same conditions, another candidate"}
               onClick={onRegenerate}
             >↻ Regenerate</button>
             <button
-              disabled={busy || !note.value.trim()}
+              disabled={busy || !canGenerate || !note.value.trim()}
               title="Starts from this candidate and applies your feedback"
               onClick={async () => {
                 try {

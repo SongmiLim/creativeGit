@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, exportSession } from "../api";
 import { ConfirmDialog } from "../components/dialogs";
 import { AssetImage, Lightbox, Thumb } from "../components/ui";
+import type { GenerateRequest } from "../store/merges";
 import type { AppStatus, Attempt, Mode, RepoState, Session } from "../types";
 import { fileProblem, formatDate, IMAGE_TYPES, short } from "../util";
 import { ApproveDialog } from "./ApproveDialog";
@@ -49,7 +50,8 @@ function Workspace({ session, setSession, repo, status, onBack, say, onError }: 
   const [modal, setModal] = useState<"approve" | "discard" | null>(null);
   const [zoomed, setZoomed] = useState<{ assetId: string; title: string } | null>(null);
   const [chosenEngine, setEngine] = useState<Mode | null>(null);
-  const engine: Mode = status?.live ? (chosenEngine ?? "live") : "mock";
+  // Null until the server has said whether AI is on. Never fall back to mock without knowing.
+  const engine: Mode | null = !status ? null : status.live ? (chosenEngine ?? "live") : "mock";
   const fileInput = useRef<HTMLInputElement>(null);
 
   const readOnly = session.status === "approved" || session.status === "cancelled";
@@ -104,13 +106,13 @@ function Workspace({ session, setSession, repo, status, onBack, say, onError }: 
     setViewId(id);
     if (!readOnly) act(() => api.updateSession(session.id, { selectedAttemptId: id }));
   };
-  const generate = () =>
+  const start = (request: Omit<GenerateRequest, "engine">) =>
     act(async () => {
-      await intent.flush();
-      return api.generate(session.id, { engine, mode: "initial" });
+      if (!engine) throw new Error("Still checking whether AI is available. Try again in a moment.");
+      if (request.mode !== "regenerate") await intent.flush();
+      return api.generate(session.id, { ...request, engine });
     }, true);
-  const regenerate = (source: Attempt) =>
-    act(() => api.generate(session.id, { engine, mode: "regenerate", sourceAttemptId: source.id }), true);
+  const regenerate = (source: Attempt) => start({ mode: "regenerate", sourceAttemptId: source.id });
   const importFile = (file: File | undefined) => {
     if (!file) return;
     const problem = fileProblem(file);
@@ -176,11 +178,13 @@ function Workspace({ session, setSession, repo, status, onBack, say, onError }: 
               </div>
             )}
             <p className="hint">
-              {engine === "live"
+              {!engine
+                ? "Checking whether AI is available…"
+                : engine === "live"
                 ? "Sends this request and small copies of the images to Cloudflare Workers AI. Do not use private images."
                 : "Mock mode: pre-made demo images, no AI. The request text is not used."}
             </p>
-            <button className="primary" disabled={busy || !intent.value.trim()} onClick={generate}>✧ Generate{session.attempts.length > 0 && " from A + B"}</button>
+            <button className="primary" disabled={busy || !engine || !intent.value.trim()} onClick={() => start({ mode: "initial" })}>✧ Generate{session.attempts.length > 0 && " from A + B"}</button>
             <button disabled={busy} onClick={() => fileInput.current?.click()}>＋ Import candidate image</button>
             <input
               ref={fileInput}
@@ -234,7 +238,7 @@ function Workspace({ session, setSession, repo, status, onBack, say, onError }: 
               <div>
                 <b>{view.status === "failed" ? "Generation failed" : "Cancelled"}</b>
                 <p>{view.error ?? "This attempt was stopped."}</p>
-                {!readOnly && <button disabled={busy} onClick={() => regenerate(view)}>↻ Try again</button>}
+                {!readOnly && <button disabled={busy || !engine} onClick={() => regenerate(view)}>↻ Try again</button>}
               </div>
             </div>
           )}
@@ -274,15 +278,11 @@ function Workspace({ session, setSession, repo, status, onBack, say, onError }: 
             attempt={view}
             readOnly={readOnly}
             busy={busy}
+            canGenerate={engine !== null}
             onError={onError}
             saveNote={(note) => api.saveNote(session.id, view.id, note)}
             onJudge={(criterionId, judgment) => act(() => api.judge(session.id, view.id, criterionId, judgment))}
-            onRevise={(feedback, feedbackType) =>
-              act(async () => {
-                await intent.flush();
-                return api.generate(session.id, { engine, mode: "revise", sourceAttemptId: view.id, feedback, feedbackType });
-              }, true)
-            }
+            onRevise={(feedback, feedbackType) => start({ mode: "revise", sourceAttemptId: view.id, feedback, feedbackType })}
             onRegenerate={() => regenerate(view)}
             onApprove={() => setModal("approve")}
           />
