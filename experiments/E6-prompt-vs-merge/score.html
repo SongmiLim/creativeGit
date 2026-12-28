@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>E6 채점표</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:16px/1.5 Pretendard,"Malgun Gothic",sans-serif;color:#0e0e10;background:#eceef1;word-break:keep-all}
+main{max-width:1240px;margin:auto;padding:28px 24px 60px}h1{margin:0;font-size:28px}h2{margin:0 0 4px;font-size:20px}
+header{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:end;justify-content:space-between;margin-bottom:20px}
+.card{background:#fff;border-radius:16px;padding:20px;margin-bottom:16px}.muted{color:#5b5f66}
+.look{display:grid;grid-template-columns:1fr 1fr 1.6fr;gap:14px;align-items:end}figure{margin:0}figure img{display:block;width:100%;border-radius:10px}figcaption{margin-bottom:6px;font-weight:600}
+fieldset{border:0;border-top:1px solid #d5d8dd;margin:0;padding:12px 0;display:grid;grid-template-columns:minmax(220px,1.4fr) auto minmax(200px,1fr);gap:8px 18px;align-items:center}
+.opts{display:flex;gap:6px}.opts label{position:relative;cursor:pointer}.opts input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}.opts span{display:block;border:1px solid #9a9fa8;border-radius:99px;padding:6px 14px;white-space:nowrap}
+.opts input:checked+span{background:#0e0e10;color:#fff;border-color:#0e0e10}.opts input:focus-visible+span{outline:3px solid #ff4b1f;outline-offset:2px}
+input[type=text]{width:100%;font:inherit;padding:8px 10px;border:1px solid #9a9fa8;border-radius:8px}
+button{font:inherit;font-weight:600;border:0;border-radius:99px;padding:10px 20px;background:#0e0e10;color:#fff;cursor:pointer}button:disabled{opacity:.35;cursor:default}.nav{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+@media(max-width:760px){.look{grid-template-columns:1fr 1fr}.look figure:last-child{grid-column:1/-1;grid-row:1}fieldset{grid-template-columns:1fr}}
+</style></head><body><main>
+<header><div><h1>E6 채점표</h1><div class="muted" id="progress"></div></div><div class="nav"><label>채점자 <input type="text" id="rater" style="width:130px" placeholder="예: me"></label><button id="save">채점 파일 저장</button></div></header>
+<div id="view"></div></main>
+<script src="sheet-data.js"></script>
+<script>
+const { rubric, pairs, items, total } = window.E6, KEY = "e6-" + rubric.version;
+const el = (tag, props = {}, ...children) => { const n = Object.assign(document.createElement(tag), props); n.append(...children); return n; };
+const $ = (id) => document.getElementById(id);
+let state = { rater: "", order: [], scores: {}, at: 0 };
+try { state = { ...state, ...JSON.parse(localStorage.getItem(KEY)) }; } catch {}
+// Random order, kept between visits. Newly generated images are inserted at random places.
+state.order = state.order.filter((c) => items.some((i) => i.code === c));
+for (const { code } of items) if (!state.order.includes(code)) state.order.splice(Math.floor(Math.random() * (state.order.length + 1)), 0, code);
+state.at = Math.min(state.at, Math.max(0, state.order.length - 1));
+const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {} progress(); };
+const done = (code) => { const s = state.scores[code]; return !!s?.approve && rubric.criteria.every((k) => s[k.id]); };
+const progress = () => { $("progress").textContent = `채점 완료 ${state.order.filter(done).length} / 생성된 이미지 ${items.length} / 계획 ${total}`; };
+
+function row(code, id, title, help, options) {
+  const s = (state.scores[code] ??= {}), opts = el("div", { className: "opts" });
+  for (const [value, label] of Object.entries(options)) {
+    const input = el("input", { type: "radio", name: id, value, checked: s[id] === value });
+    input.onchange = () => { s[id] = value; keep(); };
+    opts.append(el("label", {}, input, el("span", { textContent: label })));
+  }
+  const why = el("input", { type: "text", value: s[id + "_why"] ?? "", placeholder: "이미지에서 보이는 이유" });
+  why.setAttribute("aria-label", title + " 이유");
+  why.oninput = () => { s[id + "_why"] = why.value; keep(); };
+  const f = el("fieldset", {}, el("div", {}, el("b", { textContent: title }), el("div", { className: "muted", textContent: help })), opts, why);
+  f.setAttribute("aria-label", title);
+  return f;
+}
+const figure = (label, src) => el("figure", {}, el("figcaption", { textContent: label }), el("img", { src, alt: label }));
+
+function draw() {
+  progress();
+  if (!items.length) {
+    $("view").replaceChildren(el("div", { className: "card" }, el("h2", { textContent: "아직 채점할 이미지가 없습니다" }), el("p", { className: "muted", textContent: "이미지를 만들면 여기에 무작위 순서로 나타납니다. 지금은 시안과 기준을 확인하세요." }),
+      ...rubric.criteria.map((k) => el("p", {}, el("b", { textContent: k.label + " · " }), k.definition))),
+      ...pairs.map((p) => el("div", { className: "card" }, el("h2", { textContent: p.name }), el("p", { textContent: `A에서 지킬 것: ${p.keep} / B에서 가져올 것: ${p.take}` }), el("div", { className: "look" }, figure("A", `pairs/${p.id}-A.png`), figure("B", `pairs/${p.id}-B.png`)))));
+    return;
+  }
+  const code = state.order[state.at], p = pairs.find((x) => x.id === items.find((i) => i.code === code).pair);
+  const helps = { keep_a: p.keep, take_b: p.take };
+  const move = (d) => el("button", { textContent: d < 0 ? "이전" : "다음", disabled: !state.order[state.at + d], onclick: () => { state.at += d; keep(); draw(); scrollTo(0, 0); } });
+  $("view").replaceChildren(
+    el("div", { className: "card look" }, figure("A", `pairs/${p.id}-A.png`), figure("B", `pairs/${p.id}-B.png`), figure("결과", `results/images/${code}.jpg`)),
+    el("div", { className: "card" }, el("h2", { textContent: `${p.name} · ${state.at + 1} / ${items.length}` }),
+      ...rubric.criteria.map((k) => row(code, k.id, k.label, k.definition + (helps[k.id] ? ` (${helps[k.id]})` : ""), rubric.verdicts)),
+      row(code, "approve", "승인", "이 결과를 새 버전으로 남기겠는가?", { yes: "승인", no: "승인 안 함" }),
+      el("div", { className: "nav" }, move(-1), move(1))));
+}
+$("rater").value = state.rater; $("rater").oninput = () => { state.rater = $("rater").value.trim(); keep(); };
+$("save").disabled = !items.length;
+$("save").onclick = () => {
+  const rater = state.rater || "me", data = { rater, rubric: rubric.version, savedAt: new Date().toISOString(), scores: state.scores };
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: "application/json" }));
+  el("a", { href: url, download: `scores-${rater.replace(/[^\p{L}\p{N}_-]/gu, "_")}.json` }).click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+draw();
+</script></body></html>
