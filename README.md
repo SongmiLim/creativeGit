@@ -2,22 +2,25 @@
 
 **Version Control for Visual Creation**
 
-개발자가 코드의 여러 버전을 관리하고 병합하듯, 이미지 창작물의 여러 버전을 관리하고 서로 다른 시안의 특징을 AI로 결합하는 로컬 프로토타입.
+개발자가 코드의 여러 버전을 관리하고 병합하듯, 이미지 창작물의 여러 버전을 관리하고 서로 다른 시안의 특징을 AI로 결합하는 웹 프로토타입.
 
 "Git의 개념을 창작에 적용하면 어떨까?"라는 호기심에서 출발한 개인 프로젝트다. 정답이 없는 시각적 병합을 AI와 사람이 함께 어떻게 개선할 수 있는지 실험한다.
 
-로그인 없이 브라우저에서 바로 쓴다. 이미지와 이력은 **그 브라우저 안에만** 저장된다.
+**바로 쓰기:** https://creative-git.vercel.app (로그인 없음) · **사용법:** [사용자 가이드](docs/USER_GUIDE.md)
+
+이 문서는 프로젝트의 배경, 실행, 배포, 구조를 설명한다.
+
+이미지와 이력은 지금은 **그 브라우저 안에만** 저장된다. 나중에 로그인과 서버 저장을 추가할 계획이다.
 
 ## 현재 상태
 
 | 기능 | 상태 |
 |---|---|
 | 업로드, Commit, Branch, Checkout, Merge, 승인, 기록 내보내기 | 동작함 |
-| **Mock 모드** | 동작함. 데모 이미지 3장을 순서대로 보여 준다. 요청문과 피드백을 **읽지 않는다** |
-| **AI 모드** (Cloudflare Workers AI, FLUX.2 klein 4B) | 코드는 있으나 **실제 호출로 확인하지 않았다.** 키를 넣으면 켜진다 |
-| AI 평가 | 없음. Mock의 평가는 손으로 써 둔 예시 문장이다 |
+| **AI 모드** (Cloudflare Workers AI, FLUX.2 klein 4B) | 동작함. 키를 넣으면 켜진다. 2026-12-28에 배포본 API와 로컬 화면에서 데모 쌍으로 Generate와 Revise를 한 번씩, 모두 4회 확인했다 |
+| AI 평가 | 없음 |
 
-측정된 AI 성능은 아직 없다. Mock의 두 번째 이미지가 더 좋아 보여도 피드백이 반영된 결과가 아니다.
+4회는 연결을 확인한 것이지 성능을 측정한 것이 아니다. 측정된 AI 성능은 아직 없다.
 
 ## 로컬 실행
 
@@ -43,7 +46,16 @@ Mock 모드는 이 데모 쌍에서만 이미지를 만든다. 다른 쌍은 **I
 
 1. [Cloudflare](https://dash.cloudflare.com)에 **Free 플랜**으로 가입한다. Workers Paid로 올리지 않는다.
 2. 대시보드에서 Account ID를 복사하고, API Tokens의 **Workers AI** 템플릿으로 토큰을 만든다.
-3. 로컬은 `.env.example`을 `.env`로 복사해 채운다. 배포본은 아래 Vercel 설정에 넣는다.
+3. 로컬은 프로젝트 폴더에 `.env` 파일을 만들어 아래처럼 채우고 `npm run dev`를 다시 실행한다. 이 파일은 커밋하지 않는다.
+
+   ```
+   CLOUDFLARE_ACCOUNT_ID=
+   CLOUDFLARE_API_TOKEN=
+   ```
+
+4. 배포본은 `.env`를 읽지 않는다. 같은 값을 아래 Vercel 설정에 따로 넣는다.
+
+나머지 변수는 선택이며, 없으면 기본값을 쓴다.
 
 | 환경 변수 | 뜻 | 기본값 |
 |---|---|---|
@@ -103,6 +115,7 @@ npm run build; npm run e2e        # 실제 브라우저. Microsoft Edge 필요
 
 ## 문서
 
+- 사용법: [USER_GUIDE](docs/USER_GUIDE.md)
 - 구조와 데이터: [ARCHITECTURE](docs/ARCHITECTURE.md), [DATA_MODEL](docs/DATA_MODEL.md)
 - 실험: [EXPERIMENTS](docs/EXPERIMENTS.md), [POC_PLAN](docs/POC_PLAN.md)
 - 소유자가 설계하는 문서: [PROBLEM_DEFINITION](docs/PROBLEM_DEFINITION.md), [WORKFLOW_DESIGN](docs/WORKFLOW_DESIGN.md), [EVALUATION_DESIGN](docs/EVALUATION_DESIGN.md), [FEEDBACK_LOOP](docs/FEEDBACK_LOOP.md), [DECISION_LOG](docs/DECISION_LOG.md)
