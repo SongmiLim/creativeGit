@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { DEMO_PAIR } from "../../server/demoPair";
 import { api, exportSession } from "../api";
 import { ConfirmDialog } from "../components/dialogs";
 import { AssetImage, Lightbox, Thumb } from "../components/ui";
@@ -49,9 +50,10 @@ function Workspace({ session, setSession, repo, status, onBack, say, onError }: 
   const [pending, setPending] = useState(false);
   const [modal, setModal] = useState<"approve" | "discard" | null>(null);
   const [zoomed, setZoomed] = useState<{ assetId: string; title: string } | null>(null);
-  const [chosenEngine, setEngine] = useState<Mode | null>(null);
-  // Null until the server has said whether AI is on. Never fall back to mock without knowing.
-  const engine: Mode | null = !status ? null : status.live ? (chosenEngine ?? "live") : "mock";
+  // AI whenever the server has it, otherwise the demo images. Null until the server has said which.
+  // A failed AI call never switches to demo images by itself: they ignore the request.
+  const engine: Mode | null = !status ? null : status.live ? "live" : "mock";
+  const isDemoPair = session.base.assetId === DEMO_PAIR[0] && session.incoming.assetId === DEMO_PAIR[1];
   const fileInput = useRef<HTMLInputElement>(null);
 
   const readOnly = session.status === "approved" || session.status === "cancelled";
@@ -106,11 +108,11 @@ function Workspace({ session, setSession, repo, status, onBack, say, onError }: 
     setViewId(id);
     if (!readOnly) act(() => api.updateSession(session.id, { selectedAttemptId: id }));
   };
-  const start = (request: Omit<GenerateRequest, "engine">) =>
+  const start = (request: Omit<GenerateRequest, "engine">, use = engine) =>
     act(async () => {
-      if (!engine) throw new Error("Still checking whether AI is available. Try again in a moment.");
+      if (!use) throw new Error("Still checking whether AI is available. Try again in a moment.");
       if (request.mode !== "regenerate") await intent.flush();
-      return api.generate(session.id, { ...request, engine });
+      return api.generate(session.id, { ...request, engine: use });
     }, true);
   const regenerate = (source: Attempt) => start({ mode: "regenerate", sourceAttemptId: source.id });
   const importFile = (file: File | undefined) => {
@@ -168,22 +170,20 @@ function Workspace({ session, setSession, repo, status, onBack, say, onError }: 
         </label>
         {!readOnly && (
           <>
-            {status?.live && (
-              <div className="segmented" role="group" aria-label="Engine">
-                {(["live", "mock"] as const).map((option) => (
-                  <button key={option} className="small" aria-pressed={engine === option} onClick={() => setEngine(option)}>
-                    {option === "live" ? "AI" : "Mock"}
-                  </button>
-                ))}
-              </div>
+            {engine === "mock" ? (
+              <p className="note warn" lang="ko">
+                <b>데모 모드</b><br />
+                {isDemoPair
+                  ? "지금은 이 사이트에서 AI를 쓸 수 없어 미리 준비한 이미지를 보여 줍니다. 요청문은 결과에 반영되지 않습니다."
+                  : "지금은 이 사이트에서 AI를 쓸 수 없고, 이 이미지 쌍에는 준비된 데모 이미지도 없습니다. Import candidate image로 다른 도구의 결과를 넣을 수 있습니다."}
+              </p>
+            ) : (
+              <p className="hint" lang="ko">
+                {engine
+                  ? "요청문과 축소한 이미지가 Cloudflare Workers AI로 전송됩니다. 개인적인 이미지는 쓰지 마세요."
+                  : "AI를 쓸 수 있는지 확인하는 중입니다…"}
+              </p>
             )}
-            <p className="hint">
-              {!engine
-                ? "Checking whether AI is available…"
-                : engine === "live"
-                ? "Sends this request and small copies of the images to Cloudflare Workers AI. Do not use private images."
-                : "Mock mode: pre-made demo images, no AI. The request text is not used."}
-            </p>
             <button className="primary" disabled={busy || !engine || !intent.value.trim()} onClick={() => start({ mode: "initial" })}>✧ Generate{session.attempts.length > 0 && " from A + B"}</button>
             <button disabled={busy} onClick={() => fileInput.current?.click()}>＋ Import candidate image</button>
             <input
@@ -239,6 +239,12 @@ function Workspace({ session, setSession, repo, status, onBack, say, onError }: 
                 <b>{view.status === "failed" ? "Generation failed" : "Cancelled"}</b>
                 <p>{view.error ?? "This attempt was stopped."}</p>
                 {!readOnly && <button disabled={busy || !engine} onClick={() => regenerate(view)}>↻ Try again</button>}
+                {!readOnly && view.status === "failed" && engine === "live" && isDemoPair && (
+                  <div className="demo-offer" lang="ko">
+                    <button disabled={busy} onClick={() => start({ mode: "regenerate", sourceAttemptId: view.id }, "mock")}>데모 이미지로 체험하기</button>
+                    <p className="hint">AI 없이 미리 준비한 이미지를 보여 줍니다. 요청문은 반영되지 않습니다.</p>
+                  </div>
+                )}
               </div>
             </div>
           )}

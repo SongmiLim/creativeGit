@@ -104,7 +104,7 @@ export class Merges {
         await tx.objectStore("attempts").put({
           ...attempt,
           status: hasImage ? "succeeded" : "failed",
-          error: hasImage ? "Evaluation failed: the page was closed before it finished." : "The page was closed before this finished.",
+          error: hasImage ? "평가가 끝나기 전에 페이지가 닫혔습니다. 이미지는 저장됐습니다." : "생성이 끝나기 전에 페이지가 닫혔습니다.",
         });
         await putSession(tx, await getSession(tx, sessionId), { status: hasImage ? "review" : "error" });
       });
@@ -218,7 +218,7 @@ export class Merges {
     try {
       const status = await this.engine.status();
       const info = status[engine];
-      if (!info) throw new AppError("live_unavailable", "AI mode is not set up on this server. Use mock mode.");
+      if (!info) throw new AppError("live_unavailable", "지금은 이 사이트에서 AI를 쓸 수 없습니다. 페이지를 새로고침해 주세요.");
       const roles = ["A", "B", "candidate"] as const;
       const images = await Promise.all(attempt.inputAssetIds.map((id, i) => this.input(roles[i]!, id, info.inputMaxSide)));
       const input = { mode: engine, intent: attempt.userIntent, feedback, sequence, images };

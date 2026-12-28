@@ -196,7 +196,7 @@ export function App() {
       <footer className="statusbar">
         <span>{repo.commits.length} commits · {repo.branches.length} branches</span>
         <span className="spacer" />
-        {status && <span>{status.live ? `AI available · ${status.live.model.split("/").pop()}` : "Mock mode · no AI calls"}</span>}
+        {status && <span>{status.live ? `AI available · ${status.live.model.split("/").pop()}` : "Demo mode · no AI calls"}</span>}
       </footer>
 
       {menu && (

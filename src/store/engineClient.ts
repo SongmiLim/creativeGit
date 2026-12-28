@@ -23,11 +23,11 @@ async function call(path: string, body?: FormData): Promise<any> {
   try {
     response = await fetch(`/api/${path}`, body && { method: "POST", body });
   } catch {
-    throw new AppError("offline", "Cannot reach the server. Check your connection.");
+    throw new AppError("offline", "서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.");
   }
   const data = await response.json().catch(() => null);
   if (!response.ok || !data) {
-    throw new AppError(data?.code ?? "server", data?.message ?? `The server could not finish (${response.status}). Try again later.`);
+    throw new AppError(data?.code ?? "server", data?.message ?? `서버가 작업을 끝내지 못했습니다(${response.status}). 잠시 후 다시 시도해 주세요.`);
   }
   return data;
 }

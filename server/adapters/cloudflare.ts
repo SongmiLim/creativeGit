@@ -49,8 +49,8 @@ export function cloudflareGenerator(accountId: string, token: string, fetcher: t
         }
       } catch (error) {
         throw (error as Error).name === "TimeoutError"
-          ? stepError("The image model took too long to answer. Try again.", "timeout")
-          : stepError("Could not reach the image model. Try again.", "unreachable");
+          ? stepError("이미지 모델의 응답이 너무 오래 걸립니다. 잠시 후 다시 시도해 주세요.", "timeout")
+          : stepError("이미지 모델에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.", "unreachable");
       }
       const body: any = await response.json().catch(() => null);
       const image = body?.result?.image;
@@ -59,10 +59,10 @@ export function cloudflareGenerator(accountId: string, token: string, fetcher: t
       }
       const code = body?.errors?.[0]?.code;
       console.error("Workers AI error", response.status, JSON.stringify(body?.errors ?? null)?.slice(0, 500));
-      if (code === 3036) throw stepError("Today's free AI quota is used up. It resets at 00:00 UTC. Mock mode still works.", "quota");
-      if (code === 3040) throw stepError("The image model is busy. Try again in a moment.", "busy");
-      if (response.status === 401 || response.status === 403) throw stepError("The server's AI credentials were rejected. Check the token.", "credentials");
-      throw stepError(`The image model rejected the request (${code ?? response.status}). Try different wording or images.`);
+      if (code === 3036) throw stepError("오늘의 무료 AI 한도를 모두 썼습니다. 한국 시간 오전 9시에 초기화됩니다.", "quota");
+      if (code === 3040) throw stepError("이미지 모델이 혼잡합니다. 잠시 후 다시 시도해 주세요.", "busy");
+      if (response.status === 401 || response.status === 403) throw stepError("서버의 AI 키가 올바르지 않아 이미지를 만들지 못했습니다. 사이트 관리자가 키를 확인해야 합니다.", "credentials");
+      throw stepError(`이미지 모델이 요청을 거부했습니다(${code ?? response.status}). 요청문이나 이미지를 바꿔 보세요.`);
     },
   };
 }

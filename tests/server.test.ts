@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { cloudflareGenerator, outputSize } from "../server/adapters/cloudflare";
-import { DEMO_PAIR } from "../server/adapters/mock";
+import { DEMO_PAIR } from "../server/demoPair";
 import type { Adapters, MergeRequest } from "../server/engine";
 import { createHandlers } from "../server/handlers";
 import { MemoryLimiter } from "../server/limits";
@@ -106,7 +106,7 @@ test("daily limits stop calls per visitor and in total, then reset", async () =>
   let day = "2026-01-01T23:59:00Z";
   const limiter = new MemoryLimiter(1, 1, () => new Date(day));
   expect(limiter.take("a")).toBeNull();
-  expect(limiter.take("a")).toContain("today");
+  expect(limiter.take("a")).toContain("오늘");
   day = "2026-01-02T00:00:00Z";
   expect(limiter.take("a")).toBeNull();
 });
@@ -150,10 +150,10 @@ test("Cloudflare request and result", async () => {
 });
 
 test.each([
-  [429, 3036, "free AI quota is used up"],
-  [429, 3040, "busy"],
-  [401, 10000, "credentials were rejected"],
-  [400, 5006, "rejected the request (5006)"],
+  [429, 3036, "무료 AI 한도를 모두 썼습니다"],
+  [429, 3040, "혼잡"],
+  [401, 10000, "AI 키가 올바르지 않아"],
+  [400, 5006, "요청을 거부했습니다(5006)"],
 ])("Cloudflare error %i/%i is explained and not retried", async (status, code, text) => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   const fetcher = vi.fn<typeof fetch>(async () => Response.json({ success: false, errors: [{ code, message: "?" }] }, { status }));

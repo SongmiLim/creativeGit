@@ -212,9 +212,9 @@ test("failures are recorded: unknown pair, AI mode off, broken evaluator, bad im
   await merges.update(other.id, { userIntent: "x" });
   await merges.generate(other.id, { engine: "mock", mode: "initial" });
   await expect.poll(async () => (await merges.detail(other.id)).status).toBe("error");
-  expect((await merges.detail(other.id)).attempts[0]).toMatchObject({ status: "failed", assetId: null, error: expect.stringContaining("Mock mode has no images") });
+  expect((await merges.detail(other.id)).attempts[0]).toMatchObject({ status: "failed", assetId: null, error: expect.stringContaining("준비된 데모 이미지가 없습니다") });
   await merges.generate(other.id, { engine: "live", mode: "initial" });
-  await expect.poll(async () => (await merges.detail(other.id)).attempts[1]!.error).toContain("not set up");
+  await expect.poll(async () => (await merges.detail(other.id)).attempts[1]!.error).toContain("AI를 쓸 수 없습니다");
 
   const real = directEngine();
   const noEvaluation = await start({ ...real, evaluate: () => Promise.reject(new Error("bad JSON from model")) });

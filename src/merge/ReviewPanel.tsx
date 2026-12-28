@@ -41,7 +41,7 @@ export function ReviewPanel({ attempt, readOnly, busy, canGenerate, onJudge, sav
       {evaluation ? (
         <>
           {evaluation.isMock ? (
-            <p className="note warn">Mock evaluation. These are pre-written example judgments, not an AI review.</p>
+            <p className="note warn">예시 평가입니다. 미리 써 둔 문장이며 AI가 판단한 것이 아닙니다.</p>
           ) : (
             <p className="note">AI evaluation by {evaluation.evaluatorModel}. Advice only, the decision is yours.</p>
           )}

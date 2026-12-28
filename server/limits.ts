@@ -26,8 +26,8 @@ export class MemoryLimiter implements UsageLimiter {
       this.visitors.clear();
     }
     const used = this.visitors.get(visitor) ?? 0;
-    if (used >= this.maxPerVisitor) return `You have used today's ${this.maxPerVisitor} AI generations. The limit resets at 00:00 UTC. Mock mode still works.`;
-    if (this.total >= this.maxTotal) return "This site's AI generations for today are used up. The limit resets at 00:00 UTC. Mock mode still works.";
+    if (used >= this.maxPerVisitor) return `오늘 쓸 수 있는 AI 생성 ${this.maxPerVisitor}회를 모두 썼습니다. 한국 시간 오전 9시에 초기화됩니다.`;
+    if (this.total >= this.maxTotal) return "이 사이트에서 오늘 쓸 수 있는 AI 생성 횟수를 모두 썼습니다. 한국 시간 오전 9시에 초기화됩니다.";
     this.total++;
     this.visitors.set(visitor, used + 1);
     return null;

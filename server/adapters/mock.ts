@@ -4,13 +4,12 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { DEMO_PAIR } from "../demoPair.js";
 import type { EvaluationRow, Evaluator, ImageGenerator } from "../engine.js";
 import { stepError } from "../errors.js";
 
 const CANDIDATES = ["c1", "c2", "c3"] as const;
 type Candidate = (typeof CANDIDATES)[number];
-/** sha256 of public/demo/a.jpg and b.jpg. A test checks that they still match. */
-export const DEMO_PAIR = ["32504572e63946fad74e37ef2b3983b5739a64dc150c62de6181c19d19799129", "0a52d43e3f1464a25afb9c8f3b7270e4f733a7cc163d3f6c1d08c3534c0e641b"];
 
 type Example = [EvaluationRow["verdict"], string, string?];
 const EXAMPLES: Record<Candidate, Record<string, Example>> = {
@@ -39,7 +38,7 @@ export function mockAdapters(root: string, delayMs: number): { generator: ImageG
       async generate(_prompt, request) {
         await new Promise((resolve) => setTimeout(resolve, delayMs));
         if (request.images[0]?.assetId !== DEMO_PAIR[0] || request.images[1]?.assetId !== DEMO_PAIR[1]) {
-          throw stepError("Mock mode has no images for this pair. Import a candidate image to continue.", "mock_unavailable");
+          throw stepError("이 이미지 쌍에는 준비된 데모 이미지가 없습니다. Import candidate image로 다른 도구의 결과를 넣어 이어갈 수 있습니다.", "mock_unavailable");
         }
         const name = CANDIDATES[Math.min(request.sequence, CANDIDATES.length - 1)]!;
         return { data: image(name), model: "mock-generator", isMock: true, seed: null, cost: 0 };

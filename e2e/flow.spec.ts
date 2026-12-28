@@ -28,12 +28,13 @@ async function openDemoMerge(page: Page) {
 test("merge: generate, revise, review an older attempt, approve", async ({ page }) => {
   await openDemoMerge(page);
   await expect(page.getByRole("button", { name: "Generate" })).toBeEnabled();
+  await expect(page.getByText("요청문은 결과에 반영되지 않습니다.")).toBeVisible();
   await page.getByRole("button", { name: "Generate" }).click();
   await expect(page.getByText("Generating attempt 1")).toBeVisible();
   await expect(page.getByRole("button", { name: "Generate" })).toBeDisabled();
   await expect(page.getByRole("img", { name: "Attempt 1" })).toBeVisible();
   await expect(page.getByText("Mock image")).toBeVisible();
-  await expect(review(page).getByText(/not an AI review/)).toBeVisible();
+  await expect(review(page).getByText(/AI가 판단한 것이 아닙니다/)).toBeVisible();
 
   await review(page).getByRole("combobox", { name: /Silhouette/ }).selectOption("agree");
   await expect(review(page).getByRole("button", { name: "Revise" })).toBeDisabled();
@@ -91,8 +92,10 @@ test("a pair without mock images fails openly, and an imported candidate can be 
   await card(page, /polished metal/).click();
   await inspector(page).getByRole("button", { name: "Merge into HEAD" }).click();
   await page.getByLabel("Merge request").fill(REQUEST);
+  await expect(page.getByText(/이 이미지 쌍에는 준비된 데모 이미지도 없습니다/)).toBeVisible();
   await page.getByRole("button", { name: "Generate" }).click();
-  await expect(page.getByRole("alert")).toContainText("Mock mode has no images for this pair");
+  await expect(page.getByRole("alert")).toContainText("준비된 데모 이미지가 없습니다");
+  await expect(page.getByRole("button", { name: "데모 이미지로 체험하기" })).toHaveCount(0);
   await page.locator("input[type=file]").setInputFiles(image("c3"));
   await expect(page.getByRole("img", { name: "Attempt 2" })).toBeVisible();
   await expect(review(page)).toContainText("Not evaluated");
@@ -202,9 +205,8 @@ test("AI mode sends shrunk images, says where they go, and shows the result with
   await expect(page.locator(".record")).toContainText("42");
   expect(sent).toHaveLength(1);
   expect(sent[0]!.match(/\x89PNG/g)).toHaveLength(2);
-
-  await page.getByRole("button", { name: "Mock", exact: true }).click();
-  await expect(page.getByText(/no AI/).first()).toBeVisible();
+  await expect(page.getByRole("group", { name: "Engine" })).toHaveCount(0);
+  await expect(page.getByText("데모 모드")).toHaveCount(0);
 });
 
 test("generating waits until the server says whether AI is on, even if the first check fails", async ({ page }) => {
@@ -218,19 +220,28 @@ test("generating waits until the server says whether AI is on, even if the first
   });
   await page.reload();
   await openDemoMerge(page);
-  await expect(page.getByText(/Checking whether AI/)).toBeVisible();
+  await expect(page.getByText(/AI를 쓸 수 있는지 확인하는 중/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Generate" })).toBeDisabled();
   answer();
   await expect(page.getByRole("button", { name: "Generate" })).toBeEnabled({ timeout: 10_000 });
-  await expect(page.getByRole("button", { name: "AI", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText(/Cloudflare Workers AI/)).toBeVisible();
 });
 
-test("a used-up AI limit is explained and keeps the request", async ({ page }) => {
-  await fakeLiveServer(page, { status: 429, body: { code: "daily_limit", message: "You have used today's 10 AI generations." } });
+test("a failed AI call is explained, keeps the request, and shows demo images only when asked", async ({ page }) => {
+  const sent = await fakeLiveServer(page, { status: 429, body: { code: "daily_limit", message: "오늘 쓸 수 있는 AI 생성 10회를 모두 썼습니다." } });
   await openDemoMerge(page);
   await page.getByRole("button", { name: "Generate" }).click();
-  await expect(page.getByRole("alert")).toContainText("today's 10 AI generations");
+  await expect(page.getByRole("alert")).toContainText("AI 생성 10회를 모두 썼습니다");
   await expect(page.getByLabel("Merge request")).toHaveValue(REQUEST);
+  await expect(attempts(page)).toHaveCount(1); // no automatic switch
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toContain('"mode":"live"');
+
+  await page.unroute("**/api/merge"); // the real local server answers with a mock image
+  await page.getByRole("button", { name: "데모 이미지로 체험하기" }).click();
+  await expect(page.getByRole("img", { name: "Attempt 2" })).toBeVisible();
+  await expect(page.getByText("Mock image")).toBeVisible();
+  await expect(page.getByText(/Cloudflare Workers AI/)).toBeVisible(); // the next one is AI again
 });
 
 test("the project log downloads", async ({ page }) => {

@@ -36,7 +36,7 @@ export function createHandlers({ root = process.cwd(), env = process.env, adapte
 
   const config = (mode: unknown) => {
     if (mode !== "mock" && mode !== "live") throw badRequest("Unknown mode.");
-    if (mode === "live" && !liveEnabled) throw new ServerError(503, "live_unavailable", "AI mode is not set up on this server. Use mock mode.");
+    if (mode === "live" && !liveEnabled) throw new ServerError(503, "live_unavailable", "지금은 이 사이트에서 AI를 쓸 수 없습니다. 페이지를 새로고침해 주세요.");
     const loaded = loadConfig(root, workflows[mode]);
     checkAdapters(adapters, loaded);
     return loaded;

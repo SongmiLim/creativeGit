@@ -67,6 +67,8 @@ label.check { display: flex; align-items: center; gap: 8px; font-weight: 400; fo
 .empty { display: grid; place-items: center; text-align: center; padding: 32px; color: var(--muted); }
 .empty b { color: var(--text); font-size: 15px; }
 .empty p { margin: 6px 0 16px; }
+.demo-offer { margin-top: 16px; }
+.empty .demo-offer p { margin: 8px 0 0; }
 .empty.full { min-height: 100vh; }
 
 /* Frame */
