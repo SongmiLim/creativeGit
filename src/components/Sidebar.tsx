@@ -4,6 +4,7 @@ import { menuPoint, short } from "../util";
 
 type Props = {
   repo: RepoState;
+  canChange: boolean; // also in someone else's project, where a change starts an own version
   onCheckout: (branch: string) => void;
   onNewBranch: () => void;
   onMenu: (branch: string, x: number, y: number) => void;
@@ -11,14 +12,14 @@ type Props = {
   onOpenSession: (id: string) => void;
 };
 
-export function Sidebar({ repo, onCheckout, onNewBranch, onMenu, onRestore, onOpenSession }: Props) {
+export function Sidebar({ repo, canChange, onCheckout, onNewBranch, onMenu, onRestore, onOpenSession }: Props) {
   const canEdit = repo.project.mine;
   const open = repo.sessions.filter((s) => s.status !== "approved" && s.status !== "cancelled");
   return (
     <aside className="sidebar" aria-label="Branches and sessions">
       <div className="side-head">
         <h2 className="label">Branches</h2>
-        {canEdit && <button className="small ghost" onClick={onNewBranch} disabled={!repo.head.commitId} aria-label="Create branch at HEAD">＋</button>}
+        {canChange && <button className="small ghost" onClick={onNewBranch} disabled={!repo.head.commitId} aria-label="Create branch at HEAD">＋</button>}
       </div>
       {repo.branches.map(({ name }) => {
         const active = name === repo.head.branch;
@@ -67,7 +68,7 @@ export function Sidebar({ repo, onCheckout, onNewBranch, onMenu, onRestore, onOp
       )}
       <div className="side-foot">
         <button className="small ghost" onClick={() => exportProject(repo.project.id)}>↓ Export project log</button>
-        <p className="hint">{canEdit ? "Saved on the server. Anyone can view this project; only you can change it." : "You are viewing someone else's project."}</p>
+        <p className="hint" lang="ko">{canEdit ? "누구나 볼 수 있고, 나만 바꿀 수 있습니다." : "자유롭게 추가하고 합쳐 보세요. 원본은 바뀌지 않고 내 작업으로 따로 저장됩니다."}</p>
       </div>
     </aside>
   );
