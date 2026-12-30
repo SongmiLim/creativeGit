@@ -12,7 +12,7 @@ export async function propose(projectId: string, mode: Mode, state: RubricState)
   const start = performance.now();
   const record = (result: object) => call("addProposal", {
     projectId,
-    proposal: { basedOn: rubric.number, feedbackIds: feedback.map((f) => f.id), items: [], isMock: mode === "mock", durationMs: Math.max(1, Math.round(performance.now() - start)), ...result },
+    proposal: { basedOn: rubric.number, feedbackIds: feedback.map((f) => f.id), groups: [], items: [], isMock: mode === "mock", durationMs: Math.max(1, Math.round(performance.now() - start)), ...result },
   });
   let answer;
   try {
@@ -24,6 +24,6 @@ export async function propose(projectId: string, mode: Mode, state: RubricState)
     await record({ error: (error as Error).message });
     throw error;
   }
-  const { items, model, isMock, prompt, config } = answer;
-  return record({ items, model, isMock, config, actualPrompt: prompt });
+  const { groups, items, model, isMock, prompt, config } = answer;
+  return record({ groups, items, model, isMock, config, actualPrompt: prompt });
 }

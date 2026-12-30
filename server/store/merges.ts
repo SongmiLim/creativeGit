@@ -5,7 +5,7 @@
 import type { Attempt, Criterion, FeedbackType, Judgment, Session, Verdict } from "../types.js";
 import { type Database, find, insert, newId, notFound, now, read, refuse, type Tx, update } from "./db.js";
 import {
-  addBranch, addCommit, editProject, getBranch, getCommit, headCommitId, moveBranch, type ProjectRow, requireAsset, setHead, viewProject, type Visitor,
+  addBranch, addCommit, checkAuthor, editProject, getBranch, getCommit, headCommitId, moveBranch, type ProjectRow, requireAsset, setHead, viewProject, type Visitor,
 } from "./repository.js";
 import { fixRubric } from "./rubrics.js";
 
@@ -89,6 +89,7 @@ export type BeginRequest = {
   sourceAttemptId?: string;
   feedback?: string;
   feedbackType?: FeedbackType;
+  author?: string; // of the feedback
 };
 /** What the engine needs for this attempt. */
 export type Job = { inputAssetIds: string[]; userIntent: string; feedback: string[]; sequence: number; session: Session };
@@ -160,7 +161,7 @@ export class Merges {
         const text = checkText(request.feedback?.trim() ?? "");
         if (source!.status !== "succeeded") throw refuse("no_candidate", "완성된 결과를 골라 주세요.");
         if (!text) throw refuse("feedback_required", "피드백을 적어 주세요.", 400);
-        const entry = { id: newId(), type: request.feedbackType ?? "correction", criterionId: null, judgment: null, text, createdAt: now() };
+        const entry = { id: newId(), type: request.feedbackType ?? "correction", criterionId: null, judgment: null, text, ...(request.author?.trim() && { author: checkAuthor(request.author) }), createdAt: now() };
         await putAttempt(tx, source!.id, { draftNote: "", feedback: [...source!.feedback, entry] });
         parentAttemptId = source!.id;
         usedFeedbackIds = [entry.id];

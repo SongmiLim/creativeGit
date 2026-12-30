@@ -49,10 +49,10 @@ export function mockAdapters(root: string, delayMs: number): { generator: ImageG
       // Always the same example. It quotes the newest feedback, but nothing has read it.
       async propose(prompt) {
         await new Promise((resolve) => setTimeout(resolve, delayMs));
-        const newest = [...prompt.matchAll(/^(F\d+) \[/gm)].at(-1)?.[1];
+        const all = [...prompt.matchAll(/^(F\d+) \[/gm)].map((match) => match[1]);
         return {
           model: "mock-proposer", isMock: true,
-          value: { proposals: [{ label: "빛 방향 유지", definition: "빛이 들어오는 방향이 그대로인가?", requirement: "soft", reason: "화면 확인용 예시입니다. AI가 피드백을 읽고 만든 제안이 아닙니다.", replaces: "", feedback: [newest] }] },
+          value: { groups: [{ problem: "예시 묶음", feedback: all, covered_by: "" }], proposals: [{ label: "빛 방향 유지", definition: "빛이 들어오는 방향이 그대로인가?", requirement: "soft", reason: "화면 확인용 예시입니다. AI가 피드백을 읽고 만든 제안이 아닙니다.", replaces: "", feedback: all.slice(-1) }] },
         };
       },
     },

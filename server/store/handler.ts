@@ -5,7 +5,7 @@ import { type Criterion, readRubric } from "../config.js";
 import { badRequest, ServerError } from "../errors.js";
 import { route } from "../handlers.js";
 import { MemoryLimiter } from "../limits.js";
-import type { Decision, Judgment, ProposalItem, Verdict } from "../types.js";
+import type { Decision, FeedbackGroup, Judgment, ProposalItem, Verdict } from "../types.js";
 import { type AssetInfo, Assets } from "./assets.js";
 import { Copies, type LocalProject } from "./copies.js";
 import type { Database } from "./db.js";
@@ -80,6 +80,7 @@ function proposal(raw: Record<string, unknown>): NewProposal {
     items: listOf(raw.items, 10, (v) => isDraft(v) && isText(v.reason) && (v.replaces === null || isText(v.replaces)), (v): ProposalItem => ({
       ...wording(v), reason: v.reason, replaces: v.replaces, feedbackIds: ids(v.feedbackIds),
     })),
+    groups: listOf(raw.groups, 30, (v) => isObject(v) && isText(v.problem) && (v.coveredBy === null || isText(v.coveredBy)), (v): FeedbackGroup => ({ problem: v.problem as string, feedbackIds: ids(v.feedbackIds), coveredBy: v.coveredBy as string | null })),
     isMock: a.flag("isMock"), model: a.maybe("model", (n) => a.text(n, 200)) ?? null, config: a.maybe("config", (n) => a.object<any>(n)) ?? null,
     actualPrompt: a.maybe("actualPrompt", (n) => a.text(n, 100_000)) ?? null, error: a.maybe("error", (n) => a.text(n, 2000)) ?? null,
     durationMs: a.maybe("durationMs", a.size) ?? null,
@@ -153,7 +154,7 @@ export function createStore({ db, images, ownerKey, dailyProjects = 30, starter 
     abandon: (who, a) => merges.abandon(who, a.id("sessionId")),
     begin: (who, a) => merges.begin(who, a.id("sessionId"), {
       attemptId: a.id("attemptId"), mode: a.one("mode", ["initial", "regenerate", "revise"]), sourceAttemptId: a.maybe("sourceAttemptId", a.id),
-      feedback: a.maybe("feedback", a.text), feedbackType: a.maybe("feedbackType", (n) => a.one(n, ["correction", "preference", "new_requirement"])),
+      feedback: a.maybe("feedback", a.text), feedbackType: a.maybe("feedbackType", (n) => a.one(n, ["correction", "preference", "new_requirement"])), author: a.maybe("author", a.text),
     }),
     record: (who, a) => merges.record(who, a.id("sessionId"), a.id("attemptId"), outcome(a.object("outcome")), a.maybe("finalStatus", (n) => a.one(n, ["succeeded", "failed"]))),
     recover: async (who, a) => (await merges.recover(who, a.id("sessionId"), a.id("attemptId")), {}),

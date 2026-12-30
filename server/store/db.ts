@@ -27,7 +27,7 @@ export const newId = () => randomUUID().replaceAll("-", "");
 
 // Rows use snake_case in the database and camelCase here. Column names always come from code,
 // never from a request; values always travel as parameters.
-const JSON_COLUMNS = new Set(["usedFeedbackIds", "inputAssetIds", "config", "parameters", "plan", "evaluation", "feedback", "criteria", "feedbackIds", "items", "decisions"]);
+const JSON_COLUMNS = new Set(["usedFeedbackIds", "inputAssetIds", "config", "parameters", "plan", "evaluation", "feedback", "criteria", "feedbackIds", "groups", "items", "decisions"]);
 const column = (name: string) => name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
 const field = (name: string) => name.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
 const slot = (name: string, position: number) => `$${position}${JSON_COLUMNS.has(name) ? "::text::jsonb" : ""}`;

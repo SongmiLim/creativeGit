@@ -37,7 +37,7 @@ export function sessionMarkdown(s: Session): string {
     for (const f of a.feedback) {
       if (f.type === "check") out.push(`- Check ${f.criterionId}: ${f.verdict ?? "taken back"}`);
       else if (f.type === "judgment") out.push(`- ${f.criterionId}: ${f.judgment ?? "not reviewed"}`);
-      else out.push(`- ${f.type}:`, "", quote(f.text), "");
+      else out.push(`- ${f.type}${f.author ? ` by ${f.author}` : ""}:`, "", quote(f.text), "");
     }
     if (a.draftNote.trim()) out.push("", "Unsent note:", "", quote(a.draftNote));
     out.push("");

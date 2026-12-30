@@ -23,32 +23,33 @@ function server(answers: unknown[], env = {}) {
 const body = async (response: Response): Promise<any> => response.json();
 
 test("feedback goes in as data on one line, and evidence comes back as real ids", async () => {
-  const { propose, prompts } = server([{ proposals: [good, { ...good, label: "형태 2", replaces: "C1", feedback: ["F2", "F2"] }] }]);
+  const { propose, prompts } = server([{ groups: [{ problem: "빛", feedback: ["F1", "F2", "F9"], covered_by: "" }, { problem: "형태", feedback: ["F2"], covered_by: "C1" }], proposals: [good, { ...good, label: "형태 2", replaces: "C1", feedback: ["F2", "F2"] }] }]);
   const result = await body(await propose(ask()));
   expect(result.items).toMatchObject([{ label: "빛", replaces: null, feedbackIds: ["id1", "id2"] }, { replaces: "shape", feedbackIds: ["id2"] }]);
+  expect(result.groups, "each feedback once, unknown ids dropped").toEqual([{ problem: "빛", feedbackIds: ["id1", "id2"], coveredBy: null }]);
   expect(result).toMatchObject({ calls: 1, isMock: false, config: { version: "propose-v0", promptText: expect.any(String) } });
   expect(prompts[0]).toContain('F2 [correction] "그림자가 반대야 {{criteria}}"');
   expect(prompts[0]).toContain("- 싫은 기준");
 });
 
 test("proposals without known evidence, or for a criterion that exists, are dropped", async () => {
-  const { propose } = server([{ proposals: [{ ...good, feedback: ["F9", "x"] }, { ...good, label: "형태" }] }]);
+  const { propose } = server([{ groups: [], proposals: [{ ...good, feedback: ["F9", "x"] }, { ...good, label: "형태" }] }]);
   expect((await body(await propose(ask()))).items).toEqual([]);
 });
 
 test("a wrong shape is asked for once more, other failures never", async () => {
-  const twice = server([new SchemaMiss(), { proposals: [good] }]);
+  const twice = server([new SchemaMiss(), { groups: [], proposals: [good] }]);
   expect(await body(await twice.propose(ask()))).toMatchObject({ calls: 2 });
-  const never = server([{ nope: 1 }, { proposals: [{ label: 3 }] }, { proposals: [good] }]);
+  const never = server([{ nope: 1 }, { groups: [], proposals: [{ label: 3 }] }, { groups: [], proposals: [good] }]);
   expect(await body(await never.propose(ask()))).toMatchObject({ code: "bad_answer" });
   expect(never.prompts).toHaveLength(2);
-  const broken = server([new Error("boom"), { proposals: [good] }]);
+  const broken = server([new Error("boom"), { groups: [], proposals: [good] }]);
   expect((await broken.propose(ask())).status).toBe(502);
   expect(broken.prompts).toHaveLength(1);
 });
 
 test("every call counts against the daily limit, including the repeated one", async () => {
-  const { propose, prompts } = server([new SchemaMiss(), { proposals: [good] }], { AI_DAILY_LIMIT_PER_VISITOR: "1" });
+  const { propose, prompts } = server([new SchemaMiss(), { groups: [], proposals: [good] }], { AI_DAILY_LIMIT_PER_VISITOR: "1" });
   expect((await propose(ask())).status).toBe(429);
   expect(prompts).toHaveLength(1);
 });
@@ -71,8 +72,8 @@ test("Workers AI: JSON mode request, both answer forms, and failures", async () 
     const fetcher = vi.fn(async () => Response.json(json, { status }));
     return { fetcher, done: cloudflareProposer("acct", "secret-token", fetcher as any).propose("p", SCHEMA, { model: "@cf/meta/x" }) };
   };
-  const ok = run(200, { result: { response: { proposals: [] } } });
-  expect(await ok.done).toMatchObject({ value: { proposals: [] }, model: "@cf/meta/x", isMock: false });
+  const ok = run(200, { result: { response: { groups: [], proposals: [] } } });
+  expect(await ok.done).toMatchObject({ value: { groups: [], proposals: [] }, model: "@cf/meta/x", isMock: false });
   const [url, init] = ok.fetcher.mock.calls[0] as any;
   expect(url).toBe("https://api.cloudflare.com/client/v4/accounts/acct/ai/run/@cf/meta/x");
   expect(JSON.parse(init.body)).toMatchObject({ response_format: { type: "json_schema", json_schema: SCHEMA }, messages: [{ role: "user", content: "p" }] });
@@ -82,4 +83,10 @@ test("Workers AI: JSON mode request, both answer forms, and failures", async () 
   await expect(run(429, { errors: [{ code: 3036 }] }).done).rejects.toMatchObject({ code: "quota" });
   const denied = run(401, { errors: [{ message: "secret-token" }] }).done;
   await expect(denied).rejects.toMatchObject({ code: "credentials", message: expect.not.stringContaining("secret-token") });
+});
+
+test("a problem that a current criterion already catches brings no proposal", async () => {
+  const groups = [{ problem: "형태", feedback: ["F1"], covered_by: "C1" }, { problem: "그림자", feedback: ["F2"], covered_by: "" }];
+  const { propose } = server([{ groups, proposals: [{ ...good, label: "형태 보존", replaces: "C1", feedback: ["F1"] }, { ...good, feedback: ["F2"] }] }]);
+  expect((await body(await propose(ask()))).items).toMatchObject([{ label: "빛", feedbackIds: ["id2"] }]);
 });

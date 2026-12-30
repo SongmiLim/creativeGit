@@ -51,7 +51,7 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
   const [viewId, setViewId] = useState(session.selectedAttemptId);
   const [compare, setCompare] = useState<"none" | "A" | "B">("none");
   const [rubric, setRubric] = useState<RubricState | null>(null);
-  useEffect(() => void api.rubric(session.projectId).then(setRubric, onError), [session.projectId, onError]);
+  useEffect(() => void api.rubric(session.projectId).then(setRubric, onError), [session.projectId, session.attempts.length, onError]);
   const [pending, setPending] = useState(false);
   const [modal, setModal] = useState<"approve" | "discard" | null>(null);
   const [zoomed, setZoomed] = useState<{ assetId: string; title: string } | null>(null);

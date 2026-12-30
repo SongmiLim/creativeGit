@@ -12,7 +12,7 @@ const MAX_PROPOSALS = 200;
 type Row<T> = T & { projectId: string };
 /** A criterion typed by a person. `id` is the current one it stands for, if any. */
 export type CriterionDraft = { id?: string; label: string; definition: string; requirement: "hard" | "soft" };
-export type NewProposal = Pick<Proposal, "basedOn" | "feedbackIds" | "items" | "isMock" | "model" | "config" | "actualPrompt" | "error" | "durationMs">;
+export type NewProposal = Pick<Proposal, "basedOn" | "feedbackIds" | "groups" | "items" | "isMock" | "model" | "config" | "actualPrompt" | "error" | "durationMs">;
 
 const versionsOf = (tx: Tx, projectId: string) => find<Row<RubricVersion>>(tx, "rubrics", { projectId }, "order by number");
 
@@ -75,9 +75,9 @@ async function feedbackOf(tx: Tx, projectId: string, versions: RubricVersion[]):
       checks[id][verdict as "pass"]++;
     }
     const failed = [...latest].filter(([, verdict]) => verdict === "needs_revision").map(([id]) => labels.get(id) ?? id);
-    for (const { id, type, text, createdAt } of entries) {
+    for (const { id, type, text, author = null, createdAt } of entries) {
       if (type === "check" || type === "judgment") continue;
-      feedback.push({ id, type, text, createdAt, failed, request: row.request, sessionId: row.sessionId, attemptNumber: row.number, assetId: row.assetId });
+      feedback.push({ id, type, text, author, createdAt, failed, request: row.request, sessionId: row.sessionId, attemptNumber: row.number, assetId: row.assetId });
     }
   }
   return { feedback: feedback.sort((a, b) => a.createdAt.localeCompare(b.createdAt)), checks };
@@ -131,6 +131,7 @@ export class Rubrics {
         if (!item.feedbackIds.length || item.feedbackIds.some((id) => !given.has(id))) throw refuse("no_evidence", "근거가 없는 제안입니다.", 400);
         if (item.replaces && !seen.criteria.some((c) => c.id === item.replaces)) throw notFound("바꿀 기준");
       }
+      if (proposal.groups.some((g) => g.feedbackIds.some((id) => !given.has(id)))) throw notFound("피드백");
       if (proposal.feedbackIds.some((id) => !known.has(id))) throw notFound("피드백");
       await insert(tx, "proposals", { ...proposal, id: newId(), projectId, createdAt: now() });
     });

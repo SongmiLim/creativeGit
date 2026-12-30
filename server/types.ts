@@ -62,6 +62,7 @@ export type Feedback = {
   judgment: Judgment | null;
   verdict?: Verdict | null; // check only; null takes it back
   text: string;
+  author?: string; // name typed by the writer; missing on entries from before 2026-12-31
   createdAt: string;
 };
 
@@ -135,12 +136,15 @@ export type ProposalItem = {
   replaces: string | null; // id of the criterion it would replace
   feedbackIds: string[]; // the evidence
 };
+/** Feedback about the same kind of problem, as sorted by the AI. */
+export type FeedbackGroup = { problem: string; feedbackIds: string[]; coveredBy: string | null }; // id of a criterion that catches it
 /** The person's answer to one item. The wording may differ from the proposal. */
 export type Decision = { accepted: boolean; label: string; definition: string; requirement: "hard" | "soft"; reason: string };
 export type Proposal = {
   id: string;
   basedOn: number;
   feedbackIds: string[]; // everything the AI was given
+  groups: FeedbackGroup[];
   items: ProposalItem[];
   decisions: Decision[] | null; // null until a person has decided
   isMock: boolean;
@@ -155,6 +159,7 @@ export type FeedbackEntry = {
   id: string;
   type: FeedbackType;
   text: string;
+  author: string | null;
   createdAt: string;
   request: string;
   failed: string[]; // criteria the person marked as not met on that result

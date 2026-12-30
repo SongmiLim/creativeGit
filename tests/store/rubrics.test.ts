@@ -20,10 +20,10 @@ async function start() {
   const first = (await rubrics.state(ME, projectId)).versions[0]!;
   await merges.check(ME, sessionId, attemptId, first.criteria[0]!.id, "pass");
   await merges.check(ME, sessionId, attemptId, first.criteria[0]!.id, "needs_revision");
-  await merges.begin(ME, sessionId, { attemptId: newId(), mode: "revise", sourceAttemptId: attemptId, feedback: "빛이 반대쪽에서 와" });
+  await merges.begin(ME, sessionId, { attemptId: newId(), mode: "revise", sourceAttemptId: attemptId, feedback: "빛이 반대쪽에서 와", author: "말랑한 수달" });
   const state = await rubrics.state(ME, projectId);
   const feedbackIds = state.feedback.map((f) => f.id);
-  const proposal = (items: NewProposal["items"]): NewProposal => ({ basedOn: 1, feedbackIds, items, isMock: true, model: "m", config: null, actualPrompt: "p", error: null, durationMs: 5 });
+  const proposal = (items: NewProposal["items"]): NewProposal => ({ basedOn: 1, feedbackIds, groups: [{ problem: "빛", feedbackIds, coveredBy: null }], items, isMock: true, model: "m", config: null, actualPrompt: "p", error: null, durationMs: 5 });
   const item = { ...NEW, reason: "반복", replaces: null as string | null, feedbackIds };
   return { ...context, projectId, sessionId, attemptId, state, proposal, item };
 }
@@ -33,7 +33,7 @@ test("a project starts with the recommended criteria, and the last check on a re
   expect(state.versions).toMatchObject([{ number: 1, author: "" }]);
   const [shape] = state.versions[0]!.criteria;
   expect(state.checks).toEqual({ [shape!.id]: { pass: 0, needs_revision: 1, uncertain: 0 } });
-  expect(state.feedback).toMatchObject([{ text: "빛이 반대쪽에서 와", request: "합쳐 줘", failed: [shape!.label], attemptNumber: 1 }]);
+  expect(state.feedback).toMatchObject([{ text: "빛이 반대쪽에서 와", author: "말랑한 수달", request: "합쳐 줘", failed: [shape!.label], attemptNumber: 1 }]);
 });
 
 test("a proposal changes nothing until a person decides, once", async () => {
@@ -41,6 +41,7 @@ test("a proposal changes nothing until a person decides, once", async () => {
   const [shape] = state.versions[0]!.criteria;
   const proposed = await rubrics.addProposal(ME, projectId, proposal([item, { ...item, label: "형태", replaces: shape!.id }, { ...item, label: "거절할 것" }]));
   expect(proposed.versions).toHaveLength(1);
+  expect(proposed.proposals[0]!.groups).toMatchObject([{ problem: "빛", coveredBy: null }]);
   const { id } = proposed.proposals[0]!;
   const yes = { ...NEW, accepted: true, reason: "" };
   await expect(rubrics.decide(ME, projectId, id, [yes], "Kim")).rejects.toMatchObject({ code: "undecided" });
@@ -64,7 +65,7 @@ test("a proposal needs evidence that was really written in this project", async 
   const { rubrics, projectId, proposal, item } = await start();
   await expect(rubrics.addProposal(ME, projectId, proposal([{ ...item, feedbackIds: [] }]))).rejects.toMatchObject({ code: "no_evidence" });
   await expect(rubrics.addProposal(ME, projectId, proposal([{ ...item, feedbackIds: [newId()] }]))).rejects.toMatchObject({ code: "no_evidence" });
-  await expect(rubrics.addProposal(ME, projectId, { ...proposal([]), feedbackIds: [newId()] })).rejects.toMatchObject({ code: "not_found" });
+  await expect(rubrics.addProposal(ME, projectId, { ...proposal([]), feedbackIds: [newId()], groups: [] })).rejects.toMatchObject({ code: "not_found" });
   await expect(rubrics.addProposal(ME, projectId, proposal([{ ...item, replaces: "nope" }]))).rejects.toMatchObject({ code: "not_found" });
 });
 
@@ -102,7 +103,7 @@ test("requests are checked before they reach the store", async () => {
   expect(await send("rubric", {})).toBe(200);
   expect(await send("saveRubric", { basedOn: 1, criteria: "x", note: "", author: "a" })).toBe(400);
   expect(await send("saveRubric", { basedOn: 1, criteria: [{ ...NEW, requirement: "maybe" }], note: "", author: "a" })).toBe(400);
-  expect(await send("addProposal", { proposal: { basedOn: 1, feedbackIds: ["x"], items: [], isMock: true } })).toBe(400);
+  expect(await send("addProposal", { proposal: { basedOn: 1, feedbackIds: ["x"], groups: [], items: [], isMock: true } })).toBe(400);
   expect(await send("decideProposal", { proposalId: newId(), decisions: [{ ...NEW, reason: "" }], author: "a" })).toBe(400);
 });
 

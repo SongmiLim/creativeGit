@@ -3,8 +3,8 @@ import { api } from "../api";
 import { useSubmit } from "../components/dialogs";
 import { Thumb } from "../components/ui";
 import { FEEDBACK_LABEL } from "../merge/ReviewPanel";
-import type { AppStatus, Criterion, Decision, FeedbackEntry, Proposal, RubricState } from "../types";
-import { formatDate } from "../util";
+import type { AppStatus, Criterion, Decision, FeedbackEntry, Proposal, RubricState, Verdict } from "../types";
+import { ENOUGH_FEEDBACK, formatDate, newFeedback } from "../util";
 
 type Props = { projectId: string; status: AppStatus | null; onBack: () => void; onOpenSession: (id: string) => void; say: (text: string) => void; onError: (error: unknown) => void };
 type Draft = Pick<Criterion, "label" | "definition" | "requirement"> & { id?: string };
@@ -34,6 +34,13 @@ export function RubricView({ projectId, status, onBack, onOpenSession, say, onEr
   const accepted = decided.flatMap((p) => p.decisions!).filter((d) => d.accepted).length;
   const total = decided.flatMap((p) => p.decisions!).length;
   const live = Boolean(status?.live);
+  const fresh = newFeedback(state).length;
+  const sorted = proposals.findLast((p) => p.groups.length > 0); // the latest sorting of the feedback
+  const grouped = new Set(sorted?.groups.flatMap((g) => g.feedbackIds));
+  const loose = feedback.filter((f) => !grouped.has(f.id));
+  const label = (id: string | null) => versions.flatMap((v) => v.criteria).find((c) => c.id === id)?.label;
+  const adopted = (ids: string[]) => sorted?.items.findIndex((item, i) => sorted.decisions?.[i]?.accepted && item.feedbackIds.some((id) => ids.includes(id))) ?? -1;
+  const entries = (list: FeedbackEntry[]) => <FeedbackList list={list} onOpenSession={onOpenSession} />;
 
   const ask = async () => {
     setAsking(true);
@@ -76,18 +83,7 @@ export function RubricView({ projectId, status, onBack, onOpenSession, say, onEr
               }}
             />
           ) : (
-            <ul className="criteria">
-              {rubric.criteria.map((c) => {
-                const count = checks[c.id];
-                return (
-                  <li key={c.id}>
-                    <div className="row"><b>{c.label}</b><span className={`tag ${c.requirement === "hard" ? "warn" : ""}`}>{REQUIREMENT[c.requirement]}</span></div>
-                    <p>{c.definition}</p>
-                    {count && <p className="hint">확인한 결과: 통과 {count.pass} · 고쳐야 함 {count.needs_revision} · 모르겠음 {count.uncertain}</p>}
-                  </li>
-                );
-              })}
-            </ul>
+            <CriteriaTable criteria={rubric.criteria} checks={checks} />
           )}
           <h2>바뀐 기록</h2>
           <ol className="history">
@@ -111,6 +107,7 @@ export function RubricView({ projectId, status, onBack, onOpenSession, say, onEr
                     : "데모 모드라서 예시 제안이 나옵니다. AI가 피드백을 읽지 않습니다."}
             </p>
           )}
+          {mine && fresh >= ENOUGH_FEEDBACK && !open.length && <p className="note ready">새 피드백이 {fresh}개 쌓였습니다. 기준을 제안받기 좋은 때입니다.</p>}
           {total > 0 && <p className="note">지금까지 AI 제안 {total}개 중 {accepted}개를 채택하고 {total - accepted}개를 거절했습니다.</p>}
           {open.map((p) => (
             <ProposalForm
@@ -123,18 +120,27 @@ export function RubricView({ projectId, status, onBack, onOpenSession, say, onEr
               }}
             />
           ))}
-          <ul className="feedback-list">
-            {feedback.toReversed().map((f) => (
-              <li key={f.id}>
-                {f.assetId && <Thumb assetId={f.assetId} alt="" />}
-                <div>
-                  <p>{f.text}</p>
-                  <p className="hint">{kind(f)} · 요청: {f.request}{f.failed.length > 0 && ` · 고쳐야 함: ${f.failed.join(", ")}`}</p>
-                  <button className="small ghost" onClick={() => onOpenSession(f.sessionId)}>{f.attemptNumber}번 결과 보기 →</button>
-                </div>
-              </li>
-            ))}
-          </ul>
+          {sorted && (
+            <div className="groups" role="group" aria-label="문제별 묶음">
+              <div className="row"><h2>문제별 묶음</h2><span className={`tag ${sorted.isMock ? "warn" : ""}`}>{sorted.isMock ? "예시 묶음" : "AI가 묶음"}</span></div>
+              {sorted.groups.toSorted((a, b) => b.feedbackIds.length - a.feedbackIds.length).map((g) => {
+                const added = adopted(g.feedbackIds);
+                const covered = label(g.coveredBy);
+                return (
+                  <details key={g.problem + g.feedbackIds[0]}>
+                    <summary>
+                      <b>{g.problem}</b><span className="count">{g.feedbackIds.length}건</span><span className="spacer" />
+                      {added >= 0 ? <span className="tag green">기준 추가됨: {sorted.decisions![added]!.label}</span>
+                        : covered ? <span className="tag">기준 있음: {covered}</span> : <span className="tag warn">기준 없음</span>}
+                    </summary>
+                    {entries(feedback.filter((f) => g.feedbackIds.includes(f.id)))}
+                  </details>
+                );
+              })}
+            </div>
+          )}
+          {loose.length > 0 && sorted && <h2>아직 묶지 않은 피드백 {loose.length}개</h2>}
+          {entries(loose.toReversed())}
           {decided.length > 0 && (
             <details className="record">
               <summary>지난 제안 {decided.length}번</summary>
@@ -152,6 +158,49 @@ export function RubricView({ projectId, status, onBack, onOpenSession, say, onEr
         </section>
       </div>
     </main>
+  );
+}
+
+/** Most often failed first, so the page answers "what goes wrong?" at a glance. */
+function CriteriaTable({ criteria, checks }: { criteria: Criterion[]; checks: RubricState["checks"] }) {
+  const count = (c: Criterion): Record<Verdict, number> => checks[c.id] ?? { pass: 0, needs_revision: 0, uncertain: 0 };
+  return (
+    <table className="criteria-table">
+      <thead><tr><th>기준</th><th>중요도</th><th>통과율</th></tr></thead>
+      <tbody>
+        {criteria.toSorted((a, b) => count(b).needs_revision - count(a).needs_revision).map((c) => {
+          const { pass, needs_revision: failed, uncertain } = count(c);
+          const judged = pass + failed;
+          return (
+            <tr key={c.id}>
+              <td><b>{c.label}</b><p className="hint">{c.definition}</p></td>
+              <td><span className={`tag ${c.requirement === "hard" ? "warn" : ""}`}>{REQUIREMENT[c.requirement]}</span></td>
+              <td title={`통과 ${pass}, 고쳐야 함 ${failed}, 모르겠음 ${uncertain}`}>
+                {judged ? <><b>{Math.round((pass / judged) * 100)}%</b><meter min={0} max={judged} value={pass} /><p className="hint">{judged}번 중 {pass}번</p></> : <span className="hint">아직 없음</span>}
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+/** What people wrote, word for word, with who, when and about which result. */
+function FeedbackList({ list, onOpenSession }: { list: FeedbackEntry[]; onOpenSession: (id: string) => void }) {
+  return (
+    <ul className="feedback-list">
+      {list.map((f) => (
+        <li key={f.id}>
+          {f.assetId && <button className="image-button" aria-label={`${f.attemptNumber}번 결과 보기`} onClick={() => onOpenSession(f.sessionId)}><Thumb assetId={f.assetId} alt="" /></button>}
+          <div>
+            <p className="hint"><b>{f.author ?? "이름 없음"}</b> · {formatDate(f.createdAt)} · {kind(f)}</p>
+            <p className="said">{f.text}</p>
+            <p className="hint">{f.attemptNumber}번 결과 · 요청: {f.request}{f.failed.length > 0 && ` · 고쳐야 함: ${f.failed.join(", ")}`}</p>
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 }
 

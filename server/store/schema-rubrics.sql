@@ -17,6 +17,7 @@ create table proposals (
   project_id text not null references projects (id) on delete cascade,
   based_on integer not null,                   -- version of the criteria the AI saw
   feedback_ids jsonb not null,                 -- everything the AI was given
+  groups jsonb not null,                       -- how the AI sorted the feedback
   items jsonb not null,
   decisions jsonb,                             -- one per item, written once by a person (I12)
   is_mock boolean not null,

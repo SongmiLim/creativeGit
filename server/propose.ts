@@ -3,7 +3,7 @@
 import type { Criterion, ProposalConfig } from "./config.js";
 import { renderTemplate } from "./config.js";
 import { ServerError, stepError } from "./errors.js";
-import type { FeedbackType, ProposalItem } from "./types.js";
+import type { FeedbackGroup, FeedbackType, ProposalItem } from "./types.js";
 
 export type ProposalInput = {
   criteria: Criterion[];
@@ -21,7 +21,7 @@ const text = { type: "string" };
 export const SCHEMA = {
   type: "object",
   properties: {
-    groups: { // makes the model sort the feedback before it proposes; not stored
+    groups: { // makes the model sort the feedback before it proposes
       type: "array", minItems: 1,
       items: { type: "object", properties: { problem: text, feedback: { type: "array", items: text }, covered_by: text }, required: ["problem", "feedback", "covered_by"] },
     },
@@ -53,21 +53,33 @@ export function buildPrompt(template: string, { criteria, feedback, rejected }: 
   });
 }
 
-/** Turns the model's answer into proposals. Null: the answer does not have the agreed shape. */
-export function readAnswer(value: any, { criteria, feedback }: ProposalInput): ProposalItem[] | null {
-  if (!Array.isArray(value?.proposals)) return null;
+/** Turns the model's answer into groups and proposals. Null: the answer does not have the agreed shape. */
+export function readAnswer(value: any, { criteria, feedback }: ProposalInput): { groups: FeedbackGroup[]; items: ProposalItem[] } | null {
+  if (!Array.isArray(value?.proposals) || !Array.isArray(value.groups)) return null;
+  const criterion = (ref: unknown) => criteria[Number(/^C(\d+)$/.exec(String(ref))?.[1]) - 1]?.id ?? null;
+  const known = (refs: unknown[]) => [...new Set(refs.map((ref) => feedback[Number(/^F(\d+)$/.exec(String(ref))?.[1]) - 1]?.id))].filter((id): id is string => Boolean(id));
+  const groups: FeedbackGroup[] = [];
+  const placed = new Set<string>(); // every feedback belongs to one group at most
+  for (const raw of value.groups.slice(0, 30)) {
+    if (typeof raw?.problem !== "string" || !raw.problem.trim() || !Array.isArray(raw.feedback)) return null;
+    const feedbackIds = known(raw.feedback).filter((id) => !placed.has(id));
+    feedbackIds.forEach((id) => placed.add(id));
+    if (feedbackIds.length) groups.push({ problem: oneLine(raw.problem).slice(0, 100), feedbackIds, coveredBy: criterion(raw.covered_by) });
+  }
+  const caught = new Set(groups.filter((g) => g.coveredBy).flatMap((g) => g.feedbackIds));
   const items: ProposalItem[] = [];
   for (const raw of value.proposals.slice(0, MAX_ITEMS)) {
     const texts = [raw?.label, raw?.definition, raw?.reason];
     if (texts.some((t) => typeof t !== "string" || !t.trim()) || !["hard", "soft"].includes(raw.requirement) || !Array.isArray(raw.feedback)) return null;
-    const feedbackIds = [...new Set(raw.feedback.map((ref: unknown) => feedback[Number(/^F(\d+)$/.exec(String(ref))?.[1]) - 1]?.id))].filter((id): id is string => Boolean(id));
+    const feedbackIds = known(raw.feedback);
     if (!feedbackIds.length) continue; // no evidence, no proposal
-    const replaces = criteria[Number(/^C(\d+)$/.exec(String(raw.replaces))?.[1]) - 1]?.id ?? null;
+    if (feedbackIds.every((id) => caught.has(id))) continue; // a current criterion catches all of it, so there is nothing to add
+    const replaces = criterion(raw.replaces);
     const [label, definition, reason] = texts.map(oneLine) as [string, string, string];
     if (!replaces && criteria.some((c) => c.label === label)) continue; // already there
     items.push({ label: label.slice(0, 60), definition: definition.slice(0, 300), requirement: raw.requirement, reason: reason.slice(0, 500), replaces, feedbackIds });
   }
-  return items;
+  return { groups, items };
 }
 
 /**
@@ -80,8 +92,8 @@ export async function runProposal(proposer: Proposer, config: ProposalConfig, in
     await spend();
     try {
       const { value, model, isMock } = await proposer.propose(prompt, SCHEMA, config.proposer.parameters ?? {});
-      const items = readAnswer(value, input);
-      if (items) return { items, model, isMock, prompt, calls: call };
+      const answer = readAnswer(value, input);
+      if (answer) return { ...answer, model, isMock, prompt, calls: call };
     } catch (error) {
       if (!(error instanceof SchemaMiss)) throw error instanceof ServerError ? error : stepError("AI가 제안을 만들지 못했습니다. 잠시 후 다시 시도해 주세요.");
     }
