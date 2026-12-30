@@ -1,6 +1,7 @@
 // The sample projects of the first screen. Used by scripts/setup.ts and the local database.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Assets } from "./assets.js";
 import type { Copies, Sample, SampleImage } from "./copies.js";
 import type { Repository, Visitor } from "./repository.js";
 
@@ -15,12 +16,16 @@ function jpegSize(data: Uint8Array): { width: number; height: number } {
   throw new Error("Not a JPEG file");
 }
 
-/** Adds the samples the owner does not have yet, by name. Returns the names added. */
-export async function installSamples({ repo, copies }: { repo: Repository; copies: Copies }, { root = process.cwd(), only }: { root?: string; only?: string } = {}): Promise<string[]> {
+/**
+ * Adds the samples the owner does not have yet, by name. Returns the names added. A sample left half
+ * finished by an interrupted run is removed and added again.
+ */
+export async function installSamples({ repo, copies, assets }: { repo: Repository; copies: Copies; assets: Assets }, { root = process.cwd(), only }: { root?: string; only?: string } = {}): Promise<string[]> {
   const samples = JSON.parse(readFileSync(join(root, "samples/projects.json"), "utf8")) as (Sample & { folder: string })[];
   const present = new Set((await repo.projects(OWNER)).projects.filter((p) => p.mine).map((p) => p.name));
   const added = samples.filter((s) => !present.has(s.name) && (!only || s.name === only));
   for (const { folder, ...sample } of added) {
+    for (const id of await repo.unfinished(OWNER, sample.name)) await assets.deleteProject(OWNER, id);
     await copies.install(OWNER, sample, (image): SampleImage => {
       const data = new Uint8Array(readFileSync(join(root, "samples", folder, `${image}.jpg`)));
       return { data, ...jpegSize(data) };

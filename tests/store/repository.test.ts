@@ -9,6 +9,8 @@ test("the samples are installed once, belong to the owner, and show their branch
   const store = await openStore();
   expect(await installSamples(store)).toEqual(["3D House", "Robot Character", "Loop Object Study"]);
   expect(await installSamples(store)).toEqual([]);
+  await store.db.transaction((tx) => tx.query("update projects set ready = false where name = 'Loop Object Study'")); // as if interrupted
+  expect(await installSamples(store)).toEqual(["Loop Object Study"]);
   const { projects, isOwner } = await store.repo.projects(ME);
   expect(isOwner).toBe(false);
   expect(projects.map((p) => [p.name, p.commitCount, p.branches])).toEqual([

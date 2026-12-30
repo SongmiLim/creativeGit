@@ -201,6 +201,14 @@ export class Repository {
     });
   }
 
+  /** This person's projects of that name that were never completed. */
+  unfinished(who: Visitor, name: string): Promise<string[]> {
+    return read(this.db, async (tx) => {
+      const me = await creatorId(tx, who);
+      return me ? (await find<ProjectRow>(tx, "projects", { creatorId: me, name, ready: false })).map((p) => p.id) : [];
+    });
+  }
+
   async createProject(who: Visitor, name: string): Promise<RepoState> {
     return this.state(who, await this.db.transaction((tx) => addProject(tx, who, { name })));
   }
