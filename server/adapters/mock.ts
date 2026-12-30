@@ -53,7 +53,7 @@ export function mockAdapters(root: string, delayMs: number): { generator: ImageG
         const all = [...prompt.matchAll(/^(F\d+) \[/gm)].map((match) => match[1]);
         return {
           model: "mock-proposer", isMock: true,
-          value: { groups: [{ problem: "예시 묶음", feedback: all, covered_by: "" }], proposals: [{ label: "빛 방향 유지", definition: "빛이 들어오는 방향이 그대로인가?", requirement: "soft", scope: "common", reason: "화면 확인용 예시입니다. AI가 피드백을 읽고 만든 제안이 아닙니다.", replaces: "", feedback: all.slice(-1) }] },
+          value: { groups: [{ problem: "예시 묶음", feedback: all, covered_by: "" }], proposals: [{ label: "빛 방향 유지", definition: "빛이 들어오는 방향이 그대로인가?", rule: "Keep the direction of the light.", requirement: "soft", reason: "화면 확인용 예시입니다. AI가 피드백을 읽고 만든 제안이 아닙니다.", replaces: "", feedback: all.slice(-1) }] },
         };
       },
     },

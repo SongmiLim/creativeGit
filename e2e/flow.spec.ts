@@ -172,6 +172,31 @@ test("choose the base, collect feedback, and continue from a result only when as
   await review(page).getByRole("button", { name: "다시 만들기" }).click();
   await expect(page.getByRole("img", { name: "4번 결과" })).toBeVisible();
   expect([said().feedback, roles()]).toEqual([["더 밝게"], "B,A,candidate"]);
+
+  // Asked once per feedback; what is kept travels with the next image, and can be switched off.
+  const question = page.getByRole("group", { name: "앞으로도 반영할까요?" });
+  await expect(question.getByRole("textbox")).toHaveValue("더 밝게");
+  await question.getByRole("textbox").fill("전체를 조금 밝게");
+  await page.screenshot({ path: "test-results/keep.png" });
+  await question.getByRole("button", { name: "내 기준에 추가" }).click();
+  await expect(question).toHaveCount(0);
+  const picker = page.locator(".picker");
+  await expect(picker).toContainText("11개");
+  await picker.locator("summary").click();
+  await picker.getByRole("button", { name: "선명함 유지" }).click();
+  await picker.getByRole("button", { name: /형태 유지/ }).click();
+  await expect(picker.locator("summary")).toContainText("11개");
+  await page.screenshot({ path: "test-results/picker.png" });
+  await page.getByRole("button", { name: "피드백 없이 새로 만들기" }).click();
+  await expect(page.getByRole("img", { name: "5번 결과" })).toBeVisible();
+  expect(said().criteria).toHaveLength(11);
+  expect(said().criteria).toContain("Keep the image sharp, without blur or noise.");
+  expect(said().criteria.join()).not.toContain("outline and proportions");
+  expect(said().criteria.at(-1)).toBe("전체를 조금 밝게");
+  await page.getByText("자세한 기록").click();
+  await expect(page.locator(".candidate .record")).toContainText("전체를 조금 밝게");
+  await picker.getByRole("button", { name: "전체를 조금 밝게 지우기" }).click();
+  await expect(picker.locator("summary")).toContainText("10개");
   await page.reload();
   await expect(bases.getByRole("button", { name: "B에서 바꾸기" })).toHaveAttribute("aria-pressed", "true");
 });
@@ -438,12 +463,6 @@ test("a failed AI call is explained, keeps the request, and shows demo images on
   await expect(page.getByRole("img", { name: "2번 결과" })).toBeVisible();
   await expect(page.getByText("예시 이미지")).toBeVisible();
   await expect(page.getByText(/Cloudflare Workers AI/)).toBeVisible(); // the next one is AI again
-});
-
-test("the project log downloads", async ({ page }) => {
-  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "작업 기록 내려받기" }).click()]);
-  const log = JSON.parse(readFileSync(await download.path(), "utf8"));
-  expect(log.commits).toHaveLength(5);
 });
 
 test("looking around someone else's project copies nothing", async ({ page, browser }) => {

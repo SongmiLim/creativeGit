@@ -14,6 +14,11 @@ export default defineConfig({
     viewport: { width: 1440, height: 900 },
     trace: "retain-on-failure",
   },
+  // All tests share one server. The owner's tests change the common criteria, so they run last.
+  projects: [
+    { name: "visitors", testIgnore: "rubric.spec.ts" },
+    { name: "owner", testMatch: "rubric.spec.ts", dependencies: ["visitors"] },
+  ],
   webServer: {
     command: `npx vite preview --port ${port} --strictPort`,
     url: `http://127.0.0.1:${port}/api/status`,

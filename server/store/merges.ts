@@ -3,12 +3,12 @@
 // The browser runs the AI steps (POST /api/merge, /api/evaluate) and reports back here: `begin`
 // before, `record` after. Neither touches commits or branches. Only `approve` does.
 import type { Base } from "../config.js";
-import type { Attempt, Criterion, FeedbackType, Judgment, Session, Verdict } from "../types.js";
+import type { Attempt, Criterion, FeedbackType, Judgment, Session, UsedCriterion, Verdict } from "../types.js";
 import { type Database, find, insert, newId, notFound, now, read, refuse, type Tx, update } from "./db.js";
 import {
   addBranch, addCommit, checkAuthor, editProject, getBranch, getCommit, headCommitId, moveBranch, type ProjectRow, requireAsset, setHead, viewProject, type Visitor,
 } from "./repository.js";
-import { fixRubric } from "./rubrics.js";
+import { chosen, commonCriteria } from "./rubrics.js";
 
 export const MAX_TEXT = 4000;
 const MAX_ATTEMPTS = 100; // per session
@@ -92,13 +92,14 @@ export type BeginRequest = {
   sourceAttemptId?: string; // revise: the attempt the feedback is about
   base?: Base; // ignored by regenerate, which repeats the recorded one
   continueFrom?: boolean;
+  criteria?: string[]; // ids switched on, common and personal; ignored by regenerate, like the base
   feedback?: string;
   feedbackType?: FeedbackType;
   author?: string; // of the feedback
 };
 /** What the engine needs for this attempt. */
 export type Job = { base: Base; inputAssetIds: string[]; // the base first
-  userIntent: string; feedback: string[]; sequence: number; session: Session };
+  userIntent: string; feedback: string[]; criteria: string[]; sequence: number; session: Session };
 
 /** What the browser may report about an attempt it ran. */
 export type Outcome = Partial<
@@ -169,11 +170,13 @@ export class Merges {
       let parentAttemptId: string | null = null;
       let repeatedAttemptId: string | null = null;
       let usedFeedbackIds: string[] = [];
+      let criteria = mode === "regenerate" ? [] : await chosen(tx, who, this.starter, request.criteria ?? [], base);
       if (mode !== "initial" && !source) throw refuse("source_required", "먼저 시도를 골라 주세요.", 400);
       if (mode === "regenerate") {
         if (source!.mode === "import") throw refuse("nothing_to_repeat", "가져온 이미지는 피드백을 적어야 다시 만들 수 있습니다.");
         ({ userIntent, parentAttemptId, usedFeedbackIds } = source!);
         base = (source!.parameters?.base as Base | undefined) ?? "A"; // attempts from before the choice existed
+        criteria = (source!.parameters?.criteria as UsedCriterion[] | undefined) ?? [];
         repeatedAttemptId = source!.id;
       } else if (mode === "revise") {
         const text = checkText(request.feedback?.trim() ?? "");
@@ -197,9 +200,9 @@ export class Merges {
         ...(base === "B" ? [b, a] : [a, b]),
         ...(parentAttemptId ? [(await getAttempt(tx, sessionId, parentAttemptId)).assetId!] : []),
       ];
-      await addAttempt(tx, session, { id: attemptId, mode, status: "running", userIntent, parentAttemptId, repeatedAttemptId, usedFeedbackIds, inputAssetIds, parameters: { base } });
+      await addAttempt(tx, session, { id: attemptId, mode, status: "running", userIntent, parentAttemptId, repeatedAttemptId, usedFeedbackIds, inputAssetIds, parameters: { base, criteria } });
       await putSession(tx, sessionId, { status: "running", selectedAttemptId: attemptId });
-      return { base, inputAssetIds, userIntent, feedback, sequence };
+      return { base, inputAssetIds, userIntent, feedback, criteria: criteria.map((c) => c.text), sequence };
     });
     return { ...job, session: await this.detail(who, sessionId) };
   }
@@ -290,13 +293,13 @@ export class Merges {
     return this.detail(who, sessionId);
   }
 
-  /** The person's own verdict on one of the project's criteria. Works like `judge`. */
+  /** The person's own verdict on one of the common criteria. Works like `judge`. */
   async check(who: Visitor, sessionId: string, attemptId: string, criterionId: string, verdict: Verdict | null): Promise<Session> {
     await this.db.transaction(async (tx) => {
-      const { session } = await openSession(tx, who, sessionId);
+      await openSession(tx, who, sessionId);
       const attempt = await getAttempt(tx, sessionId, attemptId);
       if (attempt.status !== "succeeded") throw refuse("no_candidate", "완성된 결과를 골라 주세요.");
-      if (!(await fixRubric(tx, session.projectId, this.starter)).criteria.some((c) => c.id === criterionId)) throw notFound("평가 기준");
+      if (!(await commonCriteria(tx, this.starter)).some((c) => c.id === criterionId)) throw notFound("평가 기준");
       const entry = { id: newId(), type: "check" as const, criterionId, judgment: null, verdict, text: "", createdAt: now() };
       await putAttempt(tx, attemptId, { feedback: [...attempt.feedback, entry] });
     });

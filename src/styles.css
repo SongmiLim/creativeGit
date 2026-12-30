@@ -168,11 +168,29 @@ legend { font-size: 12px; font-weight: 600; padding: 0 4px; }
 .panel > * { flex: none; }
 .panel:first-of-type { border-right: 1px solid var(--line); }
 .panel:last-of-type { border-left: 1px solid var(--line); }
+/* Criteria for the next generation */
+.picker { border: 1px solid var(--line2); border-radius: 6px; }
+.picker summary { padding: 8px 11px; cursor: pointer; font-size: 12px; font-weight: 600; }
+.picker-body { display: grid; gap: 11px; padding: 3px 11px 12px; }
+.picker-body .add { flex: none; }
+.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.chips > b { flex-basis: 100%; font-size: 12px; }
+.chip { padding: 5px 9px; font-size: 12px; text-align: left; color: var(--muted); border-radius: 14px; overflow-wrap: anywhere; }
+.chip[aria-pressed="true"] { color: var(--mint); background: #253c2e; border-color: #47654c; }
+.chip-pair { display: inline-flex; max-width: 100%; }
+.chip-pair .chip:first-child { border-radius: 14px 0 0 14px; }
+.chip-pair .chip:last-child { border-radius: 0 14px 14px 0; border-left: 0; }
+.keep { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; font-size: 12px; background: #203026; border: 1px solid #47654c; border-radius: 7px; }
+.keep input { flex: 1 1 200px; width: auto; padding: 6px 9px; font-size: 12px; }
+.tip { position: fixed; z-index: 30; max-width: 250px; padding: 6px 10px; font-size: 12px; line-height: 1.45; color: var(--text); background: #3a3f3b; border: 1px solid var(--line2); border-radius: 6px; box-shadow: 0 4px 16px #0009; pointer-events: none; transform: translateX(-50%); }
+.tip.above { transform: translate(-50%, -100%); }
+.download { padding: 0 6px; margin-right: 8px; font-size: 16px; }
+
 /* Before the first result: everything needed fits on one screen, in the order it is done. */
 .merge.setup { grid-template-columns: minmax(0, 1fr); }
 .setup .panel { gap: 14px; padding: 20px max(16px, calc(50% - 400px)); border: 0; background: var(--canvas); }
 .setup .sources { gap: 16px; }
-.setup .source .preview { aspect-ratio: auto; height: clamp(110px, 100vh - 600px, 340px); }
+.setup .source .preview { aspect-ratio: auto; height: clamp(110px, 100vh - 645px, 340px); }
 .setup .bases { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 6px 14px; }
 .setup .bases .hint { grid-column: 2; }
 .setup label { font-size: 14px; }

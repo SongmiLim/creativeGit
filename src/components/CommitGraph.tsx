@@ -54,7 +54,7 @@ export function CommitGraph({ repo, selectedId, onSelect, onMenu, onImport }: Pr
         <button className="small ghost" aria-label="축소" onClick={() => setZoom((z) => clampZoom(z - 0.1))}>−</button>
         <span className="mono muted">{Math.round(zoom * 100)}%</span>
         <button className="small ghost" aria-label="확대" onClick={() => setZoom((z) => clampZoom(z + 0.1))}>＋</button>
-        <button className="small" onClick={fit} disabled={!nodes.length}>맞추기</button>
+        <button className="small" data-tip="그래프 전체가 보이게 크기를 맞춥니다" onClick={fit} disabled={!nodes.length}>맞추기</button>
       </div>
       <div className="stage" ref={stage} onClick={(event) => { if (!(event.target as Element).closest("button")) onSelect(null); }}>
         {nodes.length === 0 && (

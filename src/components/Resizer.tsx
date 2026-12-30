@@ -70,7 +70,7 @@ export function Resizer({ panel, side, label }: Props) {
   return (
     <div
       className="resizer" role="separator" aria-orientation="vertical" aria-label={label} tabIndex={0}
-      title="끌어서 너비 조절, 두 번 누르면 처음 크기로"
+      data-tip="끌어서 너비 조절, 두 번 누르면 처음 크기로"
       ref={(line) => { if (line) announce(line); }}
       onPointerDown={drag}
       onKeyDown={press}

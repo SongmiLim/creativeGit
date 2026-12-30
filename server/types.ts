@@ -117,16 +117,22 @@ export type Session = {
   attempts: Attempt[];
 };
 
-// --- evaluation criteria of a project ---
+// --- criteria ---
+
+/** One sentence a person wants applied every time. Belongs to the browser that added it. */
+export type PersonalCriterion = { id: string; text: string; author: string; feedbackId: string | null; createdAt: string };
+export type CriteriaState = { common: Criterion[]; personal: PersonalCriterion[]; isOwner: boolean };
+/** Kept in `parameters.criteria` of an attempt: exactly what was sent. */
+export type UsedCriterion = { id: string; label: string; text: string; personal: boolean };
 
 export type RubricVersion = {
   number: number;
   criteria: Criterion[];
   note: string;
-  author: string; // empty for the recommended set
+  author: string; // empty for the default set
   byOwner: boolean;
   proposalId: string | null;
-  createdAt: string; // empty while the recommended set is only shown, not stored
+  createdAt: string; // empty while the default set is only shown, not stored
 };
 export type ProposalItem = {
   label: string;
@@ -134,13 +140,13 @@ export type ProposalItem = {
   requirement: "hard" | "soft";
   reason: string;
   replaces: string | null; // id of the criterion it would replace
-  common?: boolean; // the AI thinks it fits any project; missing on proposals from before 2026-12-31
+  prompt: string; // the sentence for the image model
   feedbackIds: string[]; // the evidence
 };
 /** Feedback about the same kind of problem, as sorted by the AI. */
 export type FeedbackGroup = { problem: string; feedbackIds: string[]; coveredBy: string | null }; // id of a criterion that catches it
 /** The person's answer to one item. The wording may differ from the proposal. */
-export type Decision = { accepted: boolean; label: string; definition: string; requirement: "hard" | "soft"; reason: string; common?: boolean }; // common: also for new projects
+export type Decision = { accepted: boolean; label: string; definition: string; requirement: "hard" | "soft"; prompt: string; reason: string };
 export type Proposal = {
   id: string;
   basedOn: number;
@@ -164,15 +170,13 @@ export type FeedbackEntry = {
   createdAt: string;
   request: string;
   failed: string[]; // criteria the person marked as not met on that result
-  sessionId: string;
-  attemptNumber: number;
-  assetId: string | null;
+  kept: boolean; // the writer wants it applied from now on
+  person: number; // same number = same browser
+  source: { projectId: string; projectName: string; sessionId: string; attemptNumber: number; assetId: string | null } | null; // null: a personal criterion typed directly
 };
-export type RubricState = {
-  mine: boolean;
-  versions: RubricVersion[]; // oldest first; the last one is in use
-  common: RubricVersion[]; // what new projects start with, oldest first
-  canEditCommon: boolean; // the site owner
+/** The site owner's overview. */
+export type ManageState = {
+  versions: RubricVersion[]; // of the common criteria, oldest first; the last one is in use
   proposals: Proposal[];
   feedback: FeedbackEntry[];
   checks: Record<string, Record<Verdict, number>>; // by criterion id

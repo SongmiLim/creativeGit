@@ -13,10 +13,10 @@ import { pngBytes } from "./store/helpers";
 afterEach(() => vi.restoreAllMocks());
 const KEYS = { CLOUDFLARE_ACCOUNT_ID: "acct", CLOUDFLARE_API_TOKEN: "secret-token" };
 
-type Body = { mode?: string; base?: string; intent?: unknown; feedback?: unknown; roles?: string[]; file?: Uint8Array<ArrayBuffer>; headers?: Record<string, string> };
-function request({ mode = "live", intent = "keep {{plan}} text", base, feedback = [], roles = ["A", "B"], file = pngBytes(), headers = {} }: Body = {}) {
+type Body = { mode?: string; base?: string; intent?: unknown; feedback?: unknown; criteria?: unknown; roles?: string[]; file?: Uint8Array<ArrayBuffer>; headers?: Record<string, string> };
+function request({ mode = "live", intent = "keep {{plan}} text", base, feedback = [], criteria, roles = ["A", "B"], file = pngBytes(), headers = {} }: Body = {}) {
   const form = new FormData();
-  form.append("request", JSON.stringify({ mode, intent, base, feedback, images: roles.map((role) => ({ role, assetId: role })) }));
+  form.append("request", JSON.stringify({ mode, intent, base, feedback, criteria, images: roles.map((role) => ({ role, assetId: role })) }));
   roles.forEach((_, i) => form.append(`image_${i}`, new Blob([file])));
   return new Request("http://site.example/api/merge", { method: "POST", body: form, headers });
 }
@@ -54,7 +54,7 @@ test("without keys only mock mode exists, and keys never reach the browser", asy
   expect(await (await off.status(new Request("http://x/api/status"))).json()).toMatchObject({ mock: { workflow: "mock-v0" }, live: null });
   expect((await off.merge(request())).status).toBe(503);
   const on = await (await createHandlers({ env: KEYS }).status(new Request("http://x/api/status"))).text();
-  expect(JSON.parse(on).live).toMatchObject({ workflow: "baseline-v1", model: "@cf/black-forest-labs/flux-2-klein-4b" });
+  expect(JSON.parse(on).live).toMatchObject({ workflow: "baseline-v2", model: "@cf/black-forest-labs/flux-2-klein-4b" });
   expect(on).not.toContain("secret-token");
   expect(JSON.parse(await (await createHandlers({ env: { ...KEYS, AI_DAILY_LIMIT: "0" } }).status(new Request("http://x"))).text()).live).toBeNull();
 });
@@ -91,6 +91,22 @@ test("the prompt names the base and tells a fresh start from a continued one", a
   const continued = await sent({ feedback: ["redder"], roles: ["A", "B", "candidate"] });
   expect(continued).toMatch(/Edit image 2\.[^]*Feedback: redder$/);
   expect(continued).not.toContain("Edit image 0");
+});
+
+test("criteria are added to every kind of prompt, as data, and leave no trace when there are none", async () => {
+  const server = fakeServer({ prompt: "baseline-v2" });
+  const criteria = ["Keep {{intent}}.", "그림자는 연하게"];
+  const rules = "\n\nRules that always apply, unless the request or a note says otherwise:\n- Keep {{intent}}.\n- 그림자는 연하게";
+  const sent = async (body: Body) => {
+    expect((await server.merge(request({ intent: "x", ...body }))).status).toBe(200);
+    return (server.calls.at(-1) as string[])[0]!;
+  };
+  for (const body of [{}, { base: "mix" }, { feedback: ["y"] }, { feedback: ["y"], roles: ["A", "B", "candidate"] }]) {
+    const without = await sent(body);
+    expect(without).not.toContain("Rules");
+    expect(await sent({ ...body, criteria })).toBe(without + rules);
+  }
+  expect((await server.merge(request({ criteria: "x" }))).status).toBe(400);
 });
 
 test("prompts that only know A first refuse the other ways instead of misnaming images", async () => {
@@ -158,7 +174,7 @@ test("unexpected errors do not leak details", async () => {
 // --- Cloudflare adapter. The provider is faked; no test calls it. ----------------------------
 
 const images = (["A", "B"] as const).map((role) => ({ role, assetId: role, data: pngBytes(300, 400), width: 300, height: 400 }));
-const merge: MergeRequest = { intent: "x", base: "A", images, feedback: [], sequence: 0 };
+const merge: MergeRequest = { intent: "x", base: "A", images, feedback: [], criteria: [], sequence: 0 };
 const parameters = { model: "@cf/black-forest-labs/flux-2-klein-4b", maxSide: 1024 };
 
 test("Cloudflare request and result", async () => {

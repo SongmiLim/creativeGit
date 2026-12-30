@@ -15,7 +15,13 @@ export type Workflow = {
   prompt: string;
   rubric: string | null;
 };
-export type Criterion = { id: string; label: string; definition: string; requirement: "hard" | "soft"; sourceRef?: string };
+export type Criterion = { id: string; label: string; definition: string; requirement: "hard" | "soft"; sourceRef?: string;
+  // Common criteria only:
+  group?: string; // heading on the screen
+  prompt?: string; // the sentence sent with a generation; without it, the definition is sent
+  onlyWithBase?: boolean; // about keeping one image as it was, so not for a mix
+  startsOff?: boolean; // each person has to switch it on
+};
 export type Rubric = { version: string; criteria: Criterion[] };
 /** What the result starts from: one of the two images, or a mix of both. */
 export type Base = "A" | "B" | "mix";
@@ -23,14 +29,14 @@ export type MergeConfig = {
   workflow: Workflow;
   promptVersion: string;
   // `continue` and the two base texts came with baseline-v1. Older prompt sets only know "A, then B".
-  prompts: { initial: string; revise: string; continue?: string; edit?: string; mix?: string };
+  prompts: { initial: string; revise: string; continue?: string; edit?: string; mix?: string; criteria?: string };
   rubric: Rubric | null;
 };
 
 export type ProposalConfig = { version: string; description?: string; proposer: StepSpec; prompt: string; promptText: string };
 
 const PLACEHOLDER = /\{\{(\w+)\}\}/g;
-const PROMPT_VARIABLES = new Set(["intent", "feedback", "plan", "base", "first", "second"]);
+const PROMPT_VARIABLES = new Set(["intent", "feedback", "plan", "base", "first", "second", "criteria"]);
 
 function read(root: string, path: string): string {
   try {
@@ -90,12 +96,13 @@ export function loadConfig(root: string, version: string): MergeConfig {
     }
     return text;
   };
+  const hasCriteria = existsSync(join(root, `prompts/${workflow.prompt}/criteria.md`));
   const hasBases = existsSync(join(root, `prompts/${workflow.prompt}/base-edit.md`));
   if (workflow.evaluator && !workflow.rubric) throw configError(`${where}: an evaluator needs a rubric`);
   return {
     workflow,
     promptVersion: workflow.prompt,
-    prompts: { initial: prompt("initial"), revise: prompt("revise"), ...(hasBases && { continue: prompt("continue"), edit: prompt("base-edit"), mix: prompt("base-mix") }) },
+    prompts: { initial: prompt("initial"), revise: prompt("revise"), ...(hasBases && { continue: prompt("continue"), edit: prompt("base-edit"), mix: prompt("base-mix") }), ...(hasCriteria && { criteria: prompt("criteria") }) },
     rubric: workflow.rubric ? readRubric(root, workflow.rubric) : null,
   };
 }

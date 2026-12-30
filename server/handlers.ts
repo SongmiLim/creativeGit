@@ -32,8 +32,8 @@ export function createHandlers({ root = process.cwd(), env = process.env, adapte
     evaluator: { mock: mock.evaluator, ...extra?.evaluator },
   };
   const proposers: Record<string, Proposer> = { mock: mock.proposer, ...(account && token && { cloudflare: cloudflareProposer(account, token) }), ...extraProposers };
-  const proposals: Record<Mode, string> = { mock: "propose-mock-v0", live: "propose-v1" };
-  const workflows: Record<Mode, string> = { mock: "mock-v0", live: env.CREATIVE_GIT_LIVE_WORKFLOW || "baseline-v1" };
+  const proposals: Record<Mode, string> = { mock: "propose-mock-v0", live: "propose-v2" };
+  const workflows: Record<Mode, string> = { mock: "mock-v0", live: env.CREATIVE_GIT_LIVE_WORKFLOW || "baseline-v2" };
   const dailyTotal = limit(env, "AI_DAILY_LIMIT", 60);
   const usage = limiter ?? new MemoryLimiter(dailyTotal, limit(env, "AI_DAILY_LIMIT_PER_VISITOR", 10));
   const liveEnabled = dailyTotal > 0 && Boolean((account && token) || extra?.generator);
@@ -161,7 +161,7 @@ function parseProposal({ criteria, feedback, rejected = [] }: Fields): ProposalI
   const isText = (v: unknown, max: number) => typeof v === "string" && v.length <= max;
   const texts = (v: unknown, count: number, max: number) => Array.isArray(v) && v.length <= count && v.every((t) => isText(t, max));
   const ok =
-    Array.isArray(criteria) && criteria.length <= 20 && criteria.every((c) => isText(c?.id, 200) && isText(c.label, 60) && isText(c.definition, 300) && ["hard", "soft"].includes(c.requirement)) &&
+    Array.isArray(criteria) && criteria.length <= 50 && criteria.every((c) => isText(c?.id, 200) && isText(c.label, 60) && isText(c.definition, 300) && ["hard", "soft"].includes(c.requirement)) &&
     Array.isArray(feedback) && feedback.length <= 60 && texts(rejected, 50, 400) &&
     feedback.every((f) => isText(f?.id, 200) && ["correction", "preference", "new_requirement"].includes(f.type) && isText(f.text, 600) && isText(f.request, 600) && texts(f.failed, 20, 200));
   if (!ok) throw badRequest("The request is not valid.");
@@ -170,9 +170,10 @@ function parseProposal({ criteria, feedback, rejected = [] }: Fields): ProposalI
 }
 
 function parseRequest(fields: Fields, images: InputImage[], maxSide: number): MergeRequest {
-  const { intent, base = "A", feedback = [], sequence = 0 } = fields;
+  const { intent, base = "A", feedback = [], criteria = [], sequence = 0 } = fields;
   if (typeof intent !== "string" || !intent.trim() || intent.length > MAX_TEXT) throw badRequest("A와 B를 어떻게 합칠지 적어 주세요.");
   if (!Array.isArray(feedback) || feedback.length > 20 || feedback.some((f) => typeof f !== "string" || f.length > MAX_TEXT)) throw badRequest("The feedback is not valid.");
+  if (!Array.isArray(criteria) || criteria.length > 80 || criteria.some((c) => typeof c !== "string" || c.length > 300)) throw badRequest("The criteria are not valid.");
   if (base !== "A" && base !== "B" && base !== "mix") throw badRequest("Unknown base.");
   const roles = images.map((image) => image.role).join();
   const originals = base === "B" ? "B,A" : "A,B"; // the base comes first
@@ -180,5 +181,5 @@ function parseRequest(fields: Fields, images: InputImage[], maxSide: number): Me
   if (images.some(({ width, height }) => !width || !height || Math.max(width, height) > maxSide)) {
     throw badRequest(`Input images can be up to ${maxSide} pixels per side.`);
   }
-  return { intent: intent.trim(), base: base as Base, feedback, images, sequence: Number(sequence) || 0 };
+  return { intent: intent.trim(), base: base as Base, feedback, criteria, images, sequence: Number(sequence) || 0 };
 }

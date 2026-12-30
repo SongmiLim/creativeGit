@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import type { Database } from "./db.js";
 
-const PARTS = [["creators", "schema.sql"], ["rubrics", "schema-rubrics.sql"], ["common_rubrics", "schema-common.sql"]] as const; // a table of each file, in order
+const PARTS = [["creators", "schema.sql"], ["rubrics", "schema-rubrics.sql"], ["common_rubrics", "schema-common.sql"], ["criteria_records", "schema-records.sql"]] as const; // a table of each file, in order
 
 /** Returns the files that were run. */
 export async function installSchema(db: Database): Promise<string[]> {

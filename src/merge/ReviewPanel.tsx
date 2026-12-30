@@ -64,7 +64,7 @@ export function ReviewPanel({ attempt, checklist, readOnly, busy, canGenerate, o
             </select>
           )}
           {hasNote && (
-            <label className="row"><input type="checkbox" checked={continues} onChange={(e) => setContinues(e.target.checked)} />이 결과에서 이어서 고치기</label>
+            <label className="check" data-tip="원본 대신 이 결과를 조금 고칩니다. 여러 번 하면 원본에서 멀어질 수 있습니다"><input type="checkbox" checked={continues} onChange={(e) => setContinues(e.target.checked)} />이 결과에서 이어서 고치기</label>
           )}
           <button
             disabled={busy || !canGenerate || (!hasNote && attempt.mode === "import")}
