@@ -187,11 +187,15 @@ export class Repository {
       const me = await creatorId(tx, who);
       const rows = await tx.query(
         `select p.id, p.name, p.forked_from as "forkedFrom", p.hidden, p.creator_id = $1 as mine, c.is_owner as "byOwner",
-           tip.asset_id as cover, tip.author, (select count(*)::int from commits where project_id = p.id) as "commitCount",
+           face.asset_id as cover, tip.author, (select count(*)::int from commits where project_id = p.id) as "commitCount",
            (select coalesce(jsonb_agg(name order by created_at, name), '[]') from branches where project_id = p.id and not archived) as branches
          from projects p join creators c on c.id = p.creator_id
          left join branches b on b.project_id = p.id and b.name = p.head_branch
          left join commits tip on tip.id = coalesce(p.head_commit, b.commit_id)
+         left join lateral ( -- the most finished image a branch leads to: a merged one if there is any, then the newest
+           select c.asset_id from branches t join commits c on c.id = t.commit_id
+           where t.project_id = p.id and not t.archived order by (c.parent_b is not null) desc, c.seq desc limit 1
+         ) face on true
          where p.ready and (p.creator_id = $1 or not p.hidden or $2::boolean)
          order by c.is_owner desc, (p.creator_id = $1) desc, p.created_at, p.id`,
         [me ?? "", who.isOwner],

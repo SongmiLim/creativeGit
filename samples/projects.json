@@ -31,7 +31,7 @@
     ]
   },
   {
-    "folder": "loop", "name": "Loop Object Study", "author": "songmiLim", "head": "form-study",
+    "folder": "loop", "name": "Loop Sculpture", "was": "Loop Object Study", "author": "songmiLim", "head": "form-study",
     "branches": { "main": "initial", "form-study": "a", "material-study": "b" },
     "commits": [
       { "image": "initial", "message": "Initial loop concept" },

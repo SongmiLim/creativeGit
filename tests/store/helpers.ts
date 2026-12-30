@@ -66,9 +66,9 @@ export async function upload({ assets, images }: Pick<Awaited<ReturnType<typeof 
 /** ME with a fork of the loop sample: HEAD is form-study, five commits, three branches. */
 export async function setup() {
   const store = await openStore();
-  await installSamples(store, { only: "Loop Object Study" });
+  await installSamples(store, { only: "Loop Sculpture" });
   const { projects } = await store.repo.projects(ME);
-  const sample = projects.find((p) => p.name === "Loop Object Study")!;
+  const sample = projects.find((p) => p.name === "Loop Sculpture")!;
   const demo = await store.repo.state(ME, await store.copies.fork(ME, sample.id));
   const commit = async (target: { message?: string; branch: string; expectedTip: string | null; createBranch?: boolean }, salt = "") =>
     store.repo.commitImage(ME, demo.project.id, await upload(store, ME, demo.project.id, salt), { message: "New image", author: "Kim", createBranch: false, ...target });

@@ -28,7 +28,7 @@ test.beforeEach(async ({ page }) => {
   errors = [];
   page.on("pageerror", (error) => errors.push(String(error)));
   await page.goto("/");
-  await fork(page, "Loop Object Study");
+  await fork(page, "Loop Sculpture");
   await expect(card(page, /violet lacquer/)).toBeVisible();
 });
 test.afterEach(() => expect(errors).toEqual([]));
@@ -548,7 +548,7 @@ test("a project is renamed and deleted from its menu", async ({ page }) => {
   await page.getByRole("menuitem", { name: "프로젝트 지우기" }).click();
   await expect(page.getByRole("dialog")).toContainText("되돌릴 수 없습니다");
   await page.getByRole("dialog").getByRole("button", { name: "지우기" }).click();
-  await expect(page.getByRole("heading", { name: "프로젝트", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "이 예시로 해 보기" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Renamed study 열기" })).toHaveCount(0);
 });
 

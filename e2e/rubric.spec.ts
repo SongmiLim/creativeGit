@@ -34,7 +34,7 @@ test("the owner sees everyone's feedback, gets a proposal, and what is accepted 
   page.on("pageerror", (error) => errors.push(String(error)));
   const visitor = await (await browser.newContext()).newPage();
   await visitor.goto("/");
-  await visitor.getByRole("button", { name: "Loop Object Study 열기" }).first().click();
+  await visitor.getByRole("button", { name: "Loop Sculpture 열기" }).first().click();
   await visitor.evaluate(() => fetch("/api/store", { method: "POST", headers: { "X-Creative-Git-Key": localStorage.getItem("creative-git-key")! }, body: JSON.stringify({ call: "addPersonal", args: { text: "그림자는 연하게", author: "말랑한 수달" } }) }));
 
   const { projectId, sessionId } = await ownerWith(page, ["어긋남 1", "어긋남 2", "어긋남 3", "어긋남 4", "빛이 반대쪽에서 들어와."]);

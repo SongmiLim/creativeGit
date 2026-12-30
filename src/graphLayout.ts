@@ -1,6 +1,6 @@
 import type { Commit } from "./types";
 
-export const CARD = { width: 166, height: 169 };
+export const CARD = { width: 166, height: 156 };
 const GAP = { x: 52, y: 48 };
 const MARGIN = { x: 42, y: 52 };
 

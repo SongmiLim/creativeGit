@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CARD, layoutGraph } from "../graphLayout";
 import type { RepoState } from "../types";
-import { branchesAt, menuPoint, short } from "../util";
+import { branchesAt, menuPoint } from "../util";
 import { Icon } from "./Icon";
 import { GitTerm, Thumb } from "./ui";
 
@@ -113,10 +113,7 @@ export function CommitGraph({ repo, selectedId, onSelect, onMenu, onImport }: Pr
                   <Thumb assetId={commit.assetId} alt="" className="card-image" />
                   {isHead && <span className="head-mark">현재 버전</span>}
                   <span className="card-title">{commit.message}</span>
-                  <span className="card-meta">
-                    <span className="mono">{short(commit.id)}</span>
-                    {isMerge ? <span className="mint">⑂ 합친 버전</span> : <span>버전</span>}
-                  </span>
+                  {isMerge && <span className="merge-mark">합친 버전</span>}
                 </button>
               );
             })}

@@ -7,27 +7,31 @@ const OTHER = visitor("someone else");
 
 test("the samples are installed once, belong to the owner, and show their branches", async () => {
   const store = await openStore();
-  expect(await installSamples(store)).toEqual(["3D House", "Robot Character", "Loop Object Study"]);
+  expect(await installSamples(store)).toEqual(["3D House", "Robot Character", "Loop Sculpture"]);
   expect(await installSamples(store)).toEqual([]);
-  await store.db.transaction((tx) => tx.query("update projects set ready = false where name = 'Loop Object Study'")); // as if interrupted
-  expect(await installSamples(store)).toEqual(["Loop Object Study"]);
+  await store.db.transaction((tx) => tx.query("update projects set ready = false where name = 'Loop Sculpture'")); // as if interrupted
+  expect(await installSamples(store)).toEqual(["Loop Sculpture"]);
+  const loop = (await store.repo.projects(OWNER)).projects.find((p) => p.name === "Loop Sculpture")!;
+  await store.repo.renameProject(OWNER, loop.id, "Loop Object Study"); // its name until 2026-12-31
+  expect(await installSamples(store), "renamed, not added again").toEqual([]);
   const { projects, isOwner } = await store.repo.projects(ME);
   expect(isOwner).toBe(false);
   expect(projects.map((p) => [p.name, p.commitCount, p.branches])).toEqual([
     ["3D House", 10, ["main", "bed", "chair", "texture", "lighting"]],
     ["Robot Character", 9, ["main", "head", "arms", "color", "face"]],
-    ["Loop Object Study", 5, ["main", "form-study", "material-study"]],
+    ["Loop Sculpture", 5, ["main", "form-study", "material-study"]],
   ]);
   expect(projects[0]).toMatchObject({ mine: false, byOwner: true, author: "songmiLim" });
   const house = await store.repo.state(ME, projects[0]!.id);
   expect(house.commits.every((c) => c.byOwner)).toBe(true);
+  expect(projects[0]!.cover, "the newest image a branch leads to, not the empty room").toContain(house.commits.at(-1)!.assetId);
   expect(await store.images.read(projects[0]!.cover!.replace(`${store.images.publicBase}/`, ""))).toBeTruthy();
 });
 
 test("a fork is a full, independent copy that its creator may change", async () => {
   const { repo, demo, sample, commit, images } = await setup();
   const original = await repo.state(ME, sample.id);
-  expect(demo.project).toMatchObject({ name: "Loop Object Study", forkedFrom: "Loop Object Study", mine: true, byOwner: false });
+  expect(demo.project).toMatchObject({ name: "Loop Sculpture", forkedFrom: "Loop Sculpture", mine: true, byOwner: false });
   const plain = (state: typeof demo) => state.commits.map(({ message, author, assetId, createdAt, byOwner, parents }) => ({ message, author, assetId, createdAt, byOwner, parents: parents.map((p) => state.commits.find((c) => c.id === p)!.message) }));
   expect(plain(demo)).toEqual(plain(original));
   expect(demo.commits.some((c) => original.commits.some((o) => o.id === c.id))).toBe(false);

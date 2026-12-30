@@ -43,7 +43,7 @@ test("the overview has everyone's feedback and the last check on each result", a
   const { state } = await start();
   expect(state.versions).toMatchObject([{ number: 1, author: "", criteria: STARTER }]);
   expect(state.checks).toEqual({ shape_kept: { pass: 0, needs_revision: 1, uncertain: 0 } });
-  expect(state.feedback).toMatchObject([{ text: "빛이 반대쪽에서 와", author: "말랑한 수달", request: "합쳐 줘", failed: ["형태 유지"], kept: false, source: { attemptNumber: 1, projectName: "Loop Object Study" } }]);
+  expect(state.feedback).toMatchObject([{ text: "빛이 반대쪽에서 와", author: "말랑한 수달", request: "합쳐 줘", failed: ["형태 유지"], kept: false, source: { attemptNumber: 1, projectName: "Loop Sculpture" } }]);
 });
 
 test("anyone can read the feedback of open projects, but no personal criteria and nothing hidden", async () => {

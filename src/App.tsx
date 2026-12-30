@@ -218,7 +218,7 @@ export function App() {
       {toast && <div className={`toast ${toast.isError ? "error" : ""}`} role={toast.isError ? "alert" : "status"}>{toast.text}</div>}
     </>
   );
-  const brand = <button className="brand" onClick={() => go()} aria-label="모든 프로젝트"><span className="brand-mark" aria-hidden="true">⑂</span>creative<span className="mint">.git</span></button>;
+  const brand = <button className="brand" onClick={() => go()} aria-label="모든 프로젝트"><span className="brand-mark" aria-hidden="true">⑂</span><span className="brand-name">creative<span className="mint">.git</span></span></button>;
   const me = (
     <>
     <button className="icon framed" aria-label="관리" onClick={() => setModal({ kind: "records" })} data-tip="기준 관리와 내려받기"><Icon name="settings" /></button>
@@ -384,7 +384,7 @@ export function App() {
           const { x, y } = menuPoint(event);
           setMenu({ target: { project: repo.project }, x, y });
         }}><Icon name="more" /></button>}
-        <span className={`tag ${repo.head.branch ? "green" : "warn"}`}>
+        <span className={`tag head-tag ${repo.head.branch ? "green" : "warn"}`}>
           {repo.head.branch ?? `브랜치 없음 @ ${short(repo.head.commitId!)}`}
         </span>
         <span className="spacer" />

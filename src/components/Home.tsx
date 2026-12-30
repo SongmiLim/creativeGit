@@ -1,3 +1,6 @@
+import exampleA from "../../samples/house/chair-2.jpg";
+import exampleB from "../../samples/house/lighting-2.jpg";
+import exampleResult from "../assets/example-result.jpg"; // made by FLUX.2 klein 9B on 2026-12-31 from the two images before it
 import type { ProjectCard, ProjectList } from "../types";
 import { menuPoint } from "../util";
 import { Icon } from "./Icon";
@@ -12,24 +15,37 @@ type Props = {
   onMenu: (project: ProjectCard, x: number, y: number) => void;
 };
 
-/** The first screen: every project as a card. */
+/** The first screen: what this is, with a real result, then every project as a card. */
 export function Home({ list: { projects, isOwner }, localCount, hasMenu, onOpen, onNew, onMove, onMenu }: Props) {
   const groups = [
     { title: isOwner ? "내 프로젝트" : "추천 프로젝트", items: projects.filter((p) => p.byOwner) },
     { title: "내 프로젝트", items: projects.filter((p) => p.mine && !p.byOwner) },
     { title: "방문자 프로젝트", items: projects.filter((p) => !p.mine && !p.byOwner) },
   ];
+  const example = projects.find((p) => p.byOwner && p.name === "3D House"); // has both images of the example
   return (
     <main className="home">
-      <div className="home-head">
-        <div>
-          <h1>프로젝트</h1>
-          <p className="muted" lang="ko">마음에 드는 프로젝트를 열어 이미지를 추가하고 합쳐 보세요. 원본은 바뀌지 않습니다.</p>
+      <div className="hero" lang="ko">
+        <div className="hero-text">
+          <h1>이미지도 코드처럼<br />갈라 보고, 합치고</h1>
+          <p className="muted">시안마다 버전을 남기고, 마음에 드는 두 장을 AI로 합칩니다. 원본은 언제나 그대로입니다.</p>
+          <div className="row">
+            {example && <button className="primary" onClick={() => onOpen(example.id)}>이 예시로 해 보기</button>}
+            <button onClick={onNew}><Icon name="plus" />새 프로젝트</button>
+          </div>
         </div>
-        <span className="spacer" />
-        {localCount > 0 && <button onClick={onMove}>↑ 예전 작업 옮기기 ({localCount})</button>}
-        <button className="primary" onClick={onNew}>＋ 새 프로젝트</button>
+        <figure className="hero-example">
+          <div className="hero-images">
+            <div><img src={exampleA} alt="밝은 방에 놓인 노란 의자" /><span>A</span></div>
+            <Icon name="plus" />
+            <div><img src={exampleB} alt="밤 조명을 켠 빈 방" /><span>B</span></div>
+            <Icon name="arrow" />
+            <div className="result"><img src={exampleResult} alt="밤 조명을 켠 방에 놓인 노란 의자" /><span>결과</span></div>
+          </div>
+          <figcaption>“A의 방과 의자는 그대로 두고 B의 조명 분위기로 바꿔줘” · AI가 만든 결과</figcaption>
+        </figure>
       </div>
+      {localCount > 0 && <button className="small" onClick={onMove}>↑ 예전 작업 옮기기 ({localCount})</button>}
       {groups.filter((group) => group.items.length > 0).map(({ title, items }) => (
         <section key={title} aria-label={title}>
           <h2>{title}</h2>
