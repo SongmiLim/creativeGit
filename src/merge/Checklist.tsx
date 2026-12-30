@@ -2,7 +2,7 @@ import type { Attempt, CriteriaState, UsedCriterion, Verdict } from "../types";
 
 const OPTIONS: [Verdict, string][] = [["pass", "통과"], ["needs_revision", "고쳐야 함"], ["uncertain", "모르겠음"]];
 
-/** The site owner's own verdict per common criterion. Visitors only write feedback. The AI never fills this in. */
+/** The person's own verdict per common criterion. Optional. The AI never fills this in. */
 export function Checklist({ attempt, criteria, readOnly, busy, onCheck, onManage }: {
   attempt: Attempt; criteria: CriteriaState; readOnly: boolean; busy: boolean; onCheck: (criterionId: string, verdict: Verdict | null) => void; onManage: () => void;
 }) {
@@ -13,7 +13,7 @@ export function Checklist({ attempt, criteria, readOnly, busy, onCheck, onManage
   const done = shown.filter((c) => verdict(c.id)).length;
   return (
     <details className="record">
-      <summary>기준 체크 (관리자) {done}/{shown.length}</summary>
+      <summary>기준 체크 {done}/{shown.length}</summary>
       <div className="checklist" role="group" aria-label="기준 체크">
         {shown.map((c) => (
           <div key={c.id} className="check-row" role="group" aria-label={c.label}>

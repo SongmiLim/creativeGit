@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CARD, layoutGraph } from "../graphLayout";
 import type { RepoState } from "../types";
 import { branchesAt, menuPoint, short } from "../util";
+import { Icon } from "./Icon";
 import { GitTerm, Thumb } from "./ui";
 
 const LANE_COLORS = ["#7f9f83", "#8d7dbb", "#b39a6b", "#6b9ca3", "#a9808a"];
@@ -51,9 +52,9 @@ export function CommitGraph({ repo, selectedId, onSelect, onMenu, onImport }: Pr
       <div className="canvas-bar">
         <h1>버전 그래프</h1>
         <span className="spacer" />
-        <button className="icon" aria-label="축소" onClick={() => setZoom((z) => clampZoom(z - 0.1))}>−</button>
+        <button className="icon" aria-label="축소" onClick={() => setZoom((z) => clampZoom(z - 0.1))}><Icon name="minus" /></button>
         <span className="mono muted">{Math.round(zoom * 100)}%</span>
-        <button className="icon" aria-label="확대" onClick={() => setZoom((z) => clampZoom(z + 0.1))}>＋</button>
+        <button className="icon" aria-label="확대" onClick={() => setZoom((z) => clampZoom(z + 0.1))}><Icon name="plus" /></button>
         <button className="small" data-tip="그래프 전체가 보이게 크기를 맞춥니다" onClick={fit} disabled={!nodes.length}>맞추기</button>
       </div>
       <div className="stage" ref={stage} onClick={(event) => { if (!(event.target as Element).closest("button")) onSelect(null); }}>

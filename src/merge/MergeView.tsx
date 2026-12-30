@@ -363,7 +363,7 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
           <ReviewPanel
             key={view.id}
             attempt={view}
-            checklist={criteria?.isOwner && (
+            checklist={criteria && (
               <Checklist attempt={view} criteria={criteria} readOnly={readOnly} busy={busy} onManage={onManageRubric}
                 onCheck={(criterionId, verdict) => act(() => api.check(session.id, view.id, criterionId, verdict))} />
             )}

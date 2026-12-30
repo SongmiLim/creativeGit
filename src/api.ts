@@ -1,5 +1,5 @@
 // The one object the screens use. Projects live on the server; generate() runs the AI steps from this tab.
-import type { CriteriaState, Criterion, Decision, FeedbackEntry, Judgment, ManageState, ProjectList, RepoState, Session, Verdict } from "./types";
+import type { CriteriaState, Criterion, Decision, Judgment, ManageState, ProjectList, RepoState, Session, Verdict } from "./types";
 import { decodeInBrowser, prepareAsset } from "./store/assets";
 import { call, nickname, uploadAsset } from "./store/client";
 import { engineClient } from "./store/engineClient";
@@ -65,8 +65,6 @@ export const api = {
   criteria: (): Promise<CriteriaState> => call("criteria"),
   addPersonal: (text: string, feedbackId?: string): Promise<CriteriaState> => call("addPersonal", { text, feedbackId, author: nickname.get() }),
   removePersonal: (id: string): Promise<CriteriaState> => call("removePersonal", { id }),
-  feedback: (): Promise<{ feedback: FeedbackEntry[]; isOwner: boolean }> => call("feedback"),
-  // Only for the site owner:
   manage: (): Promise<ManageState> => call("manage"),
   saveCommon: (basedOn: number, criteria: (Omit<Criterion, "id"> & { id?: string })[], note: string): Promise<ManageState> => call("saveCommon", { basedOn, criteria, note, author: nickname.get() }),
   propose,
@@ -92,7 +90,7 @@ const save = (name: string, format: ExportFormat, make: Record<ExportFormat, () 
 };
 
 export async function exportFeedback(format: ExportFormat) {
-  const { feedback, isOwner } = await api.feedback();
+  const { feedback, isOwner } = await api.manage();
   const table = feedbackTable(feedback, isOwner);
   save("feedback", format, { csv: () => csv(table), json: () => feedback, md: () => markdown("모두의 피드백", table) });
 }

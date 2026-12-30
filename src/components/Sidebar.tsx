@@ -1,5 +1,6 @@
 import type { RepoState } from "../types";
 import { menuPoint, SESSION_LABEL, short } from "../util";
+import { Icon } from "./Icon";
 
 type Props = {
   repo: RepoState;
@@ -18,7 +19,7 @@ export function Sidebar({ repo, canChange, onCheckout, onNewBranch, onMenu, onRe
     <aside className="sidebar" aria-label="브랜치와 병합">
       <div className="side-head">
         <h2 className="label">브랜치</h2>
-        {canChange && <button className="icon" onClick={onNewBranch} disabled={!repo.head.commitId} aria-label="현재 버전에서 다른 방향으로 시도하기" data-tip="현재 버전에서 다른 방향으로 시도하기">＋</button>}
+        {canChange && <button className="icon" onClick={onNewBranch} disabled={!repo.head.commitId} aria-label="현재 버전에서 다른 방향으로 시도하기" data-tip="현재 버전에서 다른 방향으로 시도하기"><Icon name="plus" /></button>}
       </div>
       {repo.branches.map(({ name }) => {
         const active = name === repo.head.branch;

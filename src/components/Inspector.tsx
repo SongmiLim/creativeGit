@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { RepoState } from "../types";
 import { branchesAt, formatDate, short } from "../util";
+import { Icon } from "./Icon";
 import { GitTerm, Lightbox, Thumb } from "./ui";
 
 export type CommitActions = {
@@ -36,7 +37,7 @@ export function Inspector({ repo, canChange, commitId, actions, onClose }: { rep
         <span className="label">선택한 이미지<GitTerm>commit</GitTerm></span>
         <span className="spacer" />
         {isHead && <span className="tag green">현재 버전</span>}
-        <button className="icon" aria-label="상세 정보 닫기" data-tip="닫기" onClick={onClose}>✕</button>
+        <button className="icon" aria-label="상세 정보 닫기" data-tip="닫기" onClick={onClose}><Icon name="close" /></button>
       </div>
       <button className="image-button" onClick={() => setZoomed(true)} aria-label="크게 보기">
         <Thumb assetId={commit.assetId} alt={commit.message} className="preview" />

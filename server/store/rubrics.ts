@@ -1,4 +1,4 @@
-// Criteria: the common ones, which only the site owner changes, and the personal ones of each browser.
+// Criteria: the common ones, which anyone may change for everyone (DL-031), and the personal ones of each browser.
 // Both are sent with a generation if the person has them switched on (see `chosen`).
 // Knows nothing about how the AI proposes. The browser asks the AI and reports back, as for merges.
 import type { Base, Criterion } from "../config.js";
@@ -20,9 +20,9 @@ type PersonalBody = { text: string; author: string; feedbackId: string | null };
 
 /** Every version of the common criteria. Until the owner changes them, that is the default set. */
 async function commonVersions(tx: Tx, starter: Criterion[]): Promise<RubricVersion[]> {
-  const rows = await find<Omit<RubricVersion, "byOwner">>(tx, "common_rubrics", {}, "order by number");
-  if (!rows.length) return [{ number: 1, criteria: starter, note: "기본 기준", author: "", byOwner: false, proposalId: null, createdAt: "" }];
-  return rows.map((row) => ({ ...row, byOwner: true }));
+  const rows = await find<RubricVersion>(tx, "common_rubrics", {}, "order by number");
+  if (!rows.length) return [{ number: 1, criteria: starter, note: "기본 기준", author: "", proposalId: null, createdAt: "" }];
+  return rows;
 }
 export const commonCriteria = async (tx: Tx, starter: Criterion[]) => (await commonVersions(tx, starter)).at(-1)!.criteria;
 
@@ -55,21 +55,20 @@ function clean({ label, definition, requirement, prompt = "", startsOff = false 
   return { ...text, requirement, startsOff };
 }
 
-/** A criterion with a different name or question is a different one, so earlier checks never count for it. */
-function settle(draft: CriterionDraft, current: Criterion[]): Criterion {
+/**
+ * `known`: the ones in use first, then those of earlier versions, so going back to one restores the same criteria.
+ * A criterion with a different name or question is a different one, so earlier checks never count for it.
+ */
+function settle(draft: CriterionDraft, known: Criterion[]): Criterion {
   const next = clean(draft);
-  const old = current.find((c) => c.id === draft.id);
+  const old = known.find((c) => c.id === draft.id);
   return old && old.label === next.label && old.definition === next.definition ? { ...old, ...next } : { ...old, ...next, id: newId() };
 }
 
 /** One change of the common criteria at a time. */
-async function lockCommon(tx: Tx, who: Visitor, starter: Criterion[]): Promise<RubricVersion> {
-  requireOwner(who);
+async function lockCommon(tx: Tx, starter: Criterion[]): Promise<RubricVersion> {
   await tx.query("select pg_advisory_xact_lock(hashtext('common_rubrics'))");
   return (await commonVersions(tx, starter)).at(-1)!;
-}
-function requireOwner(who: Visitor) {
-  if (!who.isOwner) throw refuse("owner_only", "공통 기준은 사이트 주인만 관리할 수 있습니다.", 403);
 }
 
 async function addVersion(tx: Tx, current: RubricVersion, criteria: Criterion[], fields: { note: string; author: string; proposalId?: string }) {
@@ -78,17 +77,16 @@ async function addVersion(tx: Tx, current: RubricVersion, criteria: Criterion[],
   if (new Set(criteria.map((c) => c.label)).size !== criteria.length) throw refuse("bad_criterion", "이름이 같은 기준이 있습니다.", 400);
   if (current.number >= MAX_VERSIONS) throw refuse("too_many", `기준은 ${MAX_VERSIONS}번까지 바꿀 수 있습니다.`);
   if (!current.createdAt) { // keep what it was before the first change
-    const { byOwner: _, ...first } = current;
-    await insert(tx, "common_rubrics", { ...first, createdAt: new Date(0).toISOString() });
+    await insert(tx, "common_rubrics", { ...current, createdAt: new Date(0).toISOString() });
   }
   await insert(tx, "common_rubrics", { number: current.number + 1, criteria, note: fields.note.trim().slice(0, 500), author: checkAuthor(fields.author), proposalId: fields.proposalId, createdAt: now() });
 }
 
 /** Everything people wrote on this site, oldest first, and how often each criterion was checked. */
-async function collect(tx: Tx, labels: Map<string, string>, publicOnly = false): Promise<Pick<ManageState, "feedback" | "checks">> {
+async function collect(tx: Tx, labels: Map<string, string>, publicOnly = false, me: string | null = null): Promise<Pick<ManageState, "feedback" | "checks">> {
   const people = new Map<string, number>(); // numbers instead of ids: the screen only needs to count people
   const person = (id: string) => people.get(id) ?? people.set(id, people.size + 1).get(id)!;
-  const personal = publicOnly ? [] : await find<Record_<PersonalBody>>(tx, "criteria_records", { kind: "personal" }, "and removed_at is null order by created_at");
+  const personal = (await find<Record_<PersonalBody>>(tx, "criteria_records", { kind: "personal" }, "and removed_at is null order by created_at")).filter((p) => !publicOnly || p.creatorId === me);
   const kept = new Set(personal.map((p) => p.body.feedbackId));
   const rows = await tx.query(
     `select a.project_id as "projectId", a.session_id as "sessionId", a.number, a.asset_id as "assetId", a.user_intent as request, a.feedback,
@@ -153,35 +151,39 @@ export class Rubrics {
     return this.criteria(who);
   }
 
-  /** The owner's overview: all versions, proposals, and what everyone wrote. */
+  /**
+   * The overview: all versions, proposals, and what people wrote. Anyone may look. Visitors get only what
+   * they could already read in the projects open to them: nothing from hidden ones, nobody else's personal
+   * criteria, and no AI prompt or reason that was built on those.
+   */
   manage(who: Visitor): Promise<ManageState> {
-    requireOwner(who);
     return read(this.db, async (tx) => {
       const versions = await commonVersions(tx, this.starter);
+      const collected = await collect(tx, new Map(versions.flatMap((v) => v.criteria.map((c) => [c.id, c.label]))), !who.isOwner, await creatorId(tx, who));
       const rows = await find<Record_<NewProposal>>(tx, "criteria_records", { kind: "proposal" }, "order by created_at");
       const proposals = rows.map(({ id, body, decisions, createdAt }): Proposal => ({ ...body, id, decisions, createdAt }));
-      return { versions, proposals, ...(await collect(tx, new Map(versions.flatMap((v) => v.criteria.map((c) => [c.id, c.label]))))) };
+      if (who.isOwner) return { versions, proposals, ...collected, isOwner: true };
+      const open = new Set(collected.feedback.map((f) => f.id));
+      const seen = <T extends { feedbackIds: string[] }>(value: T): T => ({ ...value, feedbackIds: value.feedbackIds.filter((id) => open.has(id)) });
+      return {
+        versions, ...collected, isOwner: false,
+        proposals: proposals.map((p) => ({
+          ...seen(p), actualPrompt: null, config: null,
+          groups: p.groups.map(seen).filter((g) => g.feedbackIds.length > 0),
+          items: p.items.map((item) => ({ ...seen(item), reason: item.feedbackIds.every((id) => open.has(id)) ? item.reason : "" })),
+        })),
+      };
     });
   }
 
-  /**
-   * What people wrote about results, for anyone to download. Visitors get only what they could already
-   * read in the projects open to them: nothing from hidden ones, and nobody's personal criteria.
-   */
-  feedback(who: Visitor): Promise<{ feedback: FeedbackEntry[]; isOwner: boolean }> {
-    return read(this.db, async (tx) => {
-      const versions = await commonVersions(tx, this.starter);
-      const { feedback } = await collect(tx, new Map(versions.flatMap((v) => v.criteria.map((c) => [c.id, c.label]))), !who.isOwner);
-      return { feedback, isOwner: who.isOwner };
-    });
-  }
-
-  /** The owner's own edit. `basedOn` is the version they were looking at. It counts from the next generation on. */
+  /** A person's own edit, or a return to an earlier version. `basedOn` is the version they were looking at. It counts from the next generation on. */
   async save(who: Visitor, basedOn: number, drafts: CriterionDraft[], note: string, author: string): Promise<ManageState> {
     await this.db.transaction(async (tx) => {
-      const current = await lockCommon(tx, who, this.starter);
+      await ensureCreator(tx, who);
+      const current = await lockCommon(tx, this.starter);
       if (current.number !== basedOn) throw refuse("rubric_changed", "그사이 기준이 바뀌었습니다. 새로고침한 뒤 다시 고쳐 주세요.");
-      const criteria = drafts.map((d) => settle(d, current.criteria));
+      const known = (await commonVersions(tx, this.starter)).toReversed().flatMap((v) => v.criteria);
+      const criteria = drafts.map((d) => settle(d, known));
       const essence = (list: Criterion[]) => JSON.stringify(list.map((c) => [c.id, c.requirement, c.prompt ?? "", Boolean(c.startsOff)]));
       if (essence(criteria) === essence(current.criteria)) throw refuse("no_change", "바뀐 내용이 없습니다.", 400);
       await addVersion(tx, current, criteria, { note: note || "직접 고침", author });
@@ -192,7 +194,7 @@ export class Rubrics {
   /** Records what the AI answered, also when it failed. Changes no criterion. */
   async addProposal(who: Visitor, proposal: NewProposal): Promise<ManageState> {
     await this.db.transaction(async (tx) => {
-      const current = await lockCommon(tx, who, this.starter);
+      const current = await lockCommon(tx, this.starter);
       const seen = (await commonVersions(tx, this.starter)).find((v) => v.number === proposal.basedOn);
       if (!seen) throw notFound("기준 버전");
       if (current.number !== seen.number) throw refuse("rubric_changed", "그사이 기준이 바뀌었습니다. 새로고침한 뒤 다시 받아 주세요.");
@@ -212,10 +214,11 @@ export class Rubrics {
     return this.manage(who);
   }
 
-  /** The owner's answer to every item, given once. Accepted items become the next version of the common criteria. */
+  /** A person's answer to every item, given once. Accepted items become the next version of the common criteria. */
   async decide(who: Visitor, proposalId: string, decisions: Decision[], author: string): Promise<ManageState> {
     await this.db.transaction(async (tx) => {
-      const current = await lockCommon(tx, who, this.starter);
+      await ensureCreator(tx, who);
+      const current = await lockCommon(tx, this.starter);
       const [row] = await find<Record_<NewProposal>>(tx, "criteria_records", { id: proposalId, kind: "proposal" });
       if (!row) throw notFound("제안");
       if (row.decisions) throw refuse("already_decided", "이미 결정한 제안입니다.");

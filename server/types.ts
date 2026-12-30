@@ -130,7 +130,6 @@ export type RubricVersion = {
   criteria: Criterion[];
   note: string;
   author: string; // empty for the default set
-  byOwner: boolean;
   proposalId: string | null;
   createdAt: string; // empty while the default set is only shown, not stored
 };
@@ -174,12 +173,13 @@ export type FeedbackEntry = {
   person: number; // same number = same browser
   source: { projectId: string; projectName: string; sessionId: string; attemptNumber: number; assetId: string | null } | null; // null: a personal criterion typed directly
 };
-/** The site owner's overview. */
+/** Overview of the common criteria. Anyone can change them; only the site owner also gets what is private. */
 export type ManageState = {
   versions: RubricVersion[]; // of the common criteria, oldest first; the last one is in use
   proposals: Proposal[];
   feedback: FeedbackEntry[];
   checks: Record<string, Record<Verdict, number>>; // by criterion id
+  isOwner: boolean;
 };
 
 export type ModeInfo = { workflow: string; inputMaxSide: number; model: string };

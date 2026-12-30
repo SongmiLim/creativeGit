@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { useSubmit } from "../components/dialogs";
+import { Icon } from "../components/Icon";
 import { Resizer } from "../components/Resizer";
 import { FEEDBACK_LABEL } from "../merge/ReviewPanel";
-import type { AppStatus, Criterion, Decision, FeedbackEntry, ManageState, Proposal, Verdict } from "../types";
+import type { AppStatus, Criterion, Decision, FeedbackEntry, ManageState, Proposal, RubricVersion, Verdict } from "../types";
 import { ENOUGH_FEEDBACK, formatDate, newFeedback } from "../util";
 
 type Props = { status: AppStatus | null; onBack: () => void; onOpenSession: (projectId: string, sessionId: string) => void; say: (text: string) => void; onError: (error: unknown) => void };
@@ -12,7 +13,7 @@ type Draft = Pick<Criterion, "label" | "definition" | "requirement" | "prompt" |
 const REQUIREMENT = { hard: "꼭 지킬 것", soft: "가능하면" };
 const kind = (f: FeedbackEntry) => FEEDBACK_LABEL[f.type].split(":")[0];
 
-/** For the site owner: the common criteria, what everyone wrote, and what the AI proposes to change. */
+/** The common criteria, open to everyone: what everyone wrote, and what the AI proposes to change. */
 export function RubricView({ status, onBack, onOpenSession, say, onError }: Props) {
   const [state, setState] = useState<ManageState | null>(null);
   const [error, setError] = useState("");
@@ -57,6 +58,15 @@ export function RubricView({ status, onBack, onOpenSession, say, onError }: Prop
     }
   };
 
+  const restore = async (v: RubricVersion) => {
+    try {
+      setState(await api.saveCommon(rubric.number, v.criteria, `v${v.number}으로 되돌림`));
+      say(`공통 기준을 v${v.number}의 내용으로 되돌렸습니다.`);
+    } catch (problem) {
+      onError(problem);
+    }
+  };
+
   return (
     <main className="rubric">
       <div className="merge-head">
@@ -64,14 +74,14 @@ export function RubricView({ status, onBack, onOpenSession, say, onError }: Prop
         <h1>공통 기준 관리</h1>
         <span className="tag green">v{rubric.number}</span>
         <span className="spacer" />
-        <span className="hint">모두가 만들 때 쓰는 기준입니다. 관리자만 볼 수 있습니다</span>
+        <span className="hint">모두가 이미지를 만들 때 쓰는 기준입니다. 고치면 모두에게 적용됩니다</span>
       </div>
       <div className="rubric-body">
         <section aria-label="지금 기준">
           <div className="row">
             <h2>지금 기준 {rubric.criteria.length}개</h2>
             <span className="spacer" />
-            {!editing && <button className="small" onClick={() => setEditing(true)}>✎ 직접 고치기</button>}
+            {!editing && <button className="small" onClick={() => setEditing(true)}><Icon name="edit" />직접 고치기</button>}
           </div>
           {editing ? (
             <EditForm
@@ -89,7 +99,7 @@ export function RubricView({ status, onBack, onOpenSession, say, onError }: Prop
           <h2>바뀐 기록</h2>
           <ol className="history">
             {versions.toReversed().map((v) => (
-              <li key={v.number}><b>v{v.number}</b> {v.note}<span className="hint">{v.createdAt && ` · ${formatDate(v.createdAt)}`}{v.author && ` · ${v.author}`}</span></li>
+              <li key={v.number}><b>v{v.number}</b> {v.note}<span className="hint">{v.createdAt && ` · ${formatDate(v.createdAt)}`}{v.author && ` · ${v.author}`}</span>{v !== rubric && !editing && <button className="small ghost" onClick={() => restore(v)}>v{v.number}으로 되돌리기</button>}</li>
             ))}
           </ol>
         </section>
@@ -99,7 +109,7 @@ export function RubricView({ status, onBack, onOpenSession, say, onError }: Prop
           <div className="row">
             <h2>쌓인 피드백 {feedback.length}개</h2><span className="hint">{people(feedback.map((f) => f.id))}명</span>
             <span className="spacer" />
-            <button className="primary" disabled={asking || !status || !feedback.length || open.length > 0} onClick={ask}>{asking ? "피드백을 읽는 중…" : "✧ 피드백에서 기준 제안받기"}</button>
+            <button className="primary" disabled={asking || !status || !feedback.length || open.length > 0} onClick={ask}>{asking ? "피드백을 읽는 중…" : "✧ AI에게 기준 제안받기"}</button>
           </div>
           <p className="hint">
             {!feedback.length ? "누군가 결과에 피드백을 적고 다시 만들거나 내 기준을 추가하면 여기에 모입니다."
