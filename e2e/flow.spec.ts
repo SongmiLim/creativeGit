@@ -16,7 +16,6 @@ async function fork(page: Page, name: string) {
   await page.getByRole("menuitem", { name: "Fork" }).click();
   await expect(page.getByRole("button", { name: "Import image" })).toBeVisible();
 }
-const sign = (page: Page) => page.getByRole("dialog").getByLabel("Your name").fill("Kim");
 
 let errors: string[];
 test.beforeEach(async ({ page }) => {
@@ -62,11 +61,10 @@ test("merge: generate, revise, review an older attempt, approve", async ({ page 
   await review(page).getByRole("button", { name: "Approve attempt 2" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Commit message").fill("Asymmetric violet loop");
-  await sign(page);
   await dialog.getByRole("button", { name: "Create merge commit" }).click();
 
   await expect(card(page, /Asymmetric violet loop, current HEAD/)).toBeVisible();
-  await expect(inspector(page)).toContainText("Kim");
+  await expect(inspector(page)).toContainText(await page.evaluate(() => localStorage.getItem("creative-git-name")!));
   await expect(inspector(page)).toContainText(/A · \w{7} Refine asymmetry/);
   await expect(inspector(page)).toContainText(/B · \w{7} Explore violet/);
   await expect(page.getByText("6 commits · 4 branches")).toBeVisible();
@@ -115,7 +113,6 @@ test("a pair without mock images fails openly, and an imported candidate can be 
   await review(page).getByRole("button", { name: "Approve attempt 2" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Commit message").fill("Imported result");
-  await sign(page);
   await dialog.getByRole("radio", { name: /Current branch \(form-study\)/ }).check();
   await dialog.getByRole("button", { name: "Create merge commit" }).click();
   await expect(card(page, /Imported result, current HEAD/)).toBeVisible();
@@ -133,7 +130,6 @@ test("detached HEAD needs a branch for new images", async ({ page }) => {
   await expect(dialog).toContainText("HEAD is detached");
   await dialog.getByLabel(/^Image/).setInputFiles(image("c1"));
   await dialog.getByLabel("Commit message").fill("From the middle");
-  await sign(page);
   await dialog.getByLabel("New branch name").fill("main");
   await dialog.getByRole("button", { name: "Commit image" }).click();
   await expect(dialog.getByRole("alert")).toContainText("already exists");
@@ -149,7 +145,6 @@ test("a new project starts empty", async ({ page }) => {
   await expect(page.getByText("No commits yet")).toBeVisible();
   await page.getByLabel("Commit graph").getByRole("button", { name: "Import image" }).click();
   await page.getByRole("dialog").getByLabel(/^Image/).setInputFiles(image("a"));
-  await sign(page);
   await page.getByRole("dialog").getByRole("button", { name: "Commit image" }).click();
   await expect(card(page, /a, current HEAD/)).toBeVisible();
   await page.reload();
@@ -191,7 +186,6 @@ test("an unrelated image starts something new and can be merged", async ({ page 
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel(/^Image/).setInputFiles(image(name));
     await dialog.getByLabel("Commit message").fill(message);
-    await sign(page);
     await expect(dialog.getByRole("radio", { name: /Continue from the current version/ })).toBeChecked();
     await dialog.getByRole("radio", { name: /Start something new/ }).check();
     await dialog.getByLabel("New branch name").fill(branch);
@@ -342,13 +336,45 @@ test("a project is renamed and deleted from its menu", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Open Renamed study" })).toHaveCount(0);
 });
 
-test("the owner's key is taken from the address and unlocks the samples", async ({ browser, baseURL }) => {
+test("a new visitor gets a random nickname, and a changed one signs the next commit", async ({ page }) => {
+  await page.evaluate(() => localStorage.removeItem("creative-git-name"));
+  await page.reload();
+  const me = page.getByRole("button", { name: /Your nickname/ });
+  const given = (await me.innerText()).replace("✎", "").trim();
+  expect(given).toMatch(/^[가-힣]+ [가-힣]+$/);
+  await page.reload();
+  await expect(me).toContainText(given);
+  await me.click();
+  await page.getByLabel("Nickname", { exact: true }).fill("송이");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(me).toContainText("송이");
+  await page.getByRole("button", { name: "Import image" }).click();
+  await page.getByRole("dialog").locator('input[type="file"]').setInputFiles(image("a1"));
+  await page.getByRole("dialog").getByRole("button", { name: "Commit image" }).click();
+  await expect(page.getByRole("complementary").filter({ hasText: "Author" })).toContainText("송이");
+});
+
+test("the owner signs in with the key, and signing out brings the visitor back", async ({ browser, baseURL }) => {
   const page = await (await browser.newContext()).newPage();
-  await page.goto(`${baseURL}/#owner=${"e2e-owner-key-".padEnd(43, "0")}`);
+  await page.goto(baseURL!);
+  await page.getByRole("button", { name: "Open 3D House" }).first().waitFor();
+  const visitor = await page.evaluate(() => localStorage.getItem("creative-git-key"));
+  await page.getByRole("button", { name: /Your nickname/ }).click();
+  await page.getByRole("button", { name: "I own this site" }).click();
+  await page.getByLabel("Owner key").fill("wrong");
+  await page.getByRole("button", { name: "Confirm" }).click();
+  await expect(page.getByRole("alert")).toContainText("소유자 키가 맞지 않습니다");
+  expect(await page.evaluate(() => localStorage.getItem("creative-git-key"))).toBe(visitor);
+  await page.getByLabel("Owner key").fill("e2e-owner-key-".padEnd(43, "0"));
+  await page.getByRole("button", { name: "Confirm" }).click();
   await expect(page.getByRole("region", { name: "Your projects" }).getByRole("button", { name: "Open 3D House" })).toBeVisible();
-  expect(page.url()).not.toContain("owner");
   await page.getByRole("button", { name: "Actions for 3D House" }).first().click();
   await expect(page.getByRole("menuitem", { name: "Rename" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: /Your nickname/ }).click();
+  await page.getByRole("button", { name: "Stop being the owner here" }).click();
+  await expect(page.getByRole("status")).toContainText("visitor again");
+  expect(await page.evaluate(() => localStorage.getItem("creative-git-key"))).toBe(visitor);
   await page.context().close();
 });
 
@@ -381,7 +407,11 @@ test("work of the browser-only version is offered and moved", async ({ page }) =
   await page.getByRole("button", { name: "All projects" }).click();
   await page.getByRole("button", { name: "Move work from this browser (1)" }).click();
   await expect(page.getByRole("dialog")).toContainText("누구나 볼 수 있게 됩니다");
-  await sign(page);
+  await page.getByRole("dialog").getByRole("button", { name: "I own this site" }).click();
+  await page.getByLabel("Owner key").fill("e2e-owner-key-".padEnd(43, "0"));
+  await page.getByRole("button", { name: "Confirm" }).click();
+  await expect(page.getByRole("dialog")).toContainText("누구나 볼 수 있게 됩니다");
+  await expect(page.getByRole("dialog")).not.toContainText("방문자의 작업으로");
   await page.getByRole("dialog").getByRole("button", { name: "Move to the server" }).click();
   await expect(card(page, /First vase, current HEAD/)).toBeVisible();
   expect(page.url()).toContain(id);

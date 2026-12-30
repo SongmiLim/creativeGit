@@ -1,14 +1,14 @@
 // The one object the screens use. Projects live on the server; generate() runs the AI steps from this tab.
 import type { Judgment, ProjectList, RepoState, Session } from "./types";
 import { decodeInBrowser, prepareAsset } from "./store/assets";
-import { authorName, call, uploadAsset } from "./store/client";
+import { call, nickname, uploadAsset } from "./store/client";
 import { engineClient } from "./store/engineClient";
 import { generate, type GenerateRequest, recover } from "./store/generate";
 import { localProjects, moveToServer } from "./store/local";
 import { sessionMarkdown } from "./store/runlog";
 
 export type { GenerateRequest };
-export type CommitTarget = { message: string; author: string; branch: string; expectedTip: string | null; createBranch: boolean };
+export type CommitTarget = { message: string; branch: string; expectedTip: string | null; createBranch: boolean };
 
 /** Where each open project keeps its images. Filled whenever a project is loaded. */
 const imageBases = new Map<string, string>();
@@ -37,7 +37,7 @@ export const api = {
   setHidden: (projectId: string, hidden: boolean) => repo(call("setHidden", { projectId, hidden })),
   fork: (projectId: string) => repo(call("fork", { projectId })),
   localProjects,
-  moveToServer: (id: string, author: string, onProgress: (done: number, total: number) => void) => moveToServer(id, author, decodeInBrowser, onProgress),
+  moveToServer: (id: string, onProgress: (done: number, total: number) => void) => moveToServer(id, nickname.get(), decodeInBrowser, onProgress),
 
   project: (projectId: string, everything = false) => repo(call("project", { projectId, everything })),
   checkout: (projectId: string, target: { branch: string } | { commitId: string }) => repo(call("checkout", { projectId, ...target })),
@@ -46,9 +46,7 @@ export const api = {
   restoreBranch: (projectId: string, name: string) => repo(call("restoreBranch", { projectId, name })),
   async commitImage(projectId: string, file: Blob, target: CommitTarget): Promise<{ commitId: string; state: RepoState }> {
     const assetId = await upload(projectId, file);
-    const result = await call("commitImage", { projectId, assetId, ...target });
-    authorName.set(target.author);
-    return result;
+    return call("commitImage", { projectId, assetId, author: nickname.get(), ...target });
   },
 
   startSession: (projectId: string, incomingCommitId: string): Promise<Session> => call("startSession", { projectId, incomingCommitId }),
@@ -61,11 +59,8 @@ export const api = {
   saveNote: (sessionId: string, attemptId: string, note: string): Promise<Session> => call("saveNote", { sessionId, attemptId, note }),
   cancelAttempt: (sessionId: string, attemptId: string): Promise<Session> => call("cancelAttempt", { sessionId, attemptId }),
   judge: (sessionId: string, attemptId: string, criterionId: string, judgment: Judgment | null): Promise<Session> => call("judge", { sessionId, attemptId, criterionId, judgment }),
-  async approve(sessionId: string, attemptId: string, message: string, author: string, newBranch: string | null): Promise<Session> {
-    const session = await call("approve", { sessionId, attemptId, message, author, newBranch });
-    authorName.set(author);
-    return session;
-  },
+  approve: (sessionId: string, attemptId: string, message: string, newBranch: string | null): Promise<Session> =>
+    call("approve", { sessionId, attemptId, message, author: nickname.get(), newBranch }),
 };
 
 function download(name: string, text: string, type: string) {
