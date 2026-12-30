@@ -21,7 +21,7 @@ Vercel 함수 ────▼─────────────────
                    ├─ assets.ts       용량 제한, 올린 파일 확인, 프로젝트 삭제
                    ├─ copies.ts       Fork, 예시, 예전 작업 옮기기
                    └─ db.ts, postgres.ts, images.ts   Supabase 연결
-  api/{status,merge,evaluate}.ts ─▶ server/handlers.ts ─▶ engine.ts ─▶ adapters/
+  api/{status,merge,evaluate,propose}.ts ─▶ server/handlers.ts ─▶ engine.ts ─▶ adapters/
                                     AI 호출. 이력을 모르고 아무것도 저장하지 않는다
 ```
 
@@ -41,6 +41,7 @@ Vercel 함수 ────▼─────────────────
 | `GET /api/status` | 쓸 수 있는 모드와 입력 크기 | — |
 | `POST /api/merge` | `[plan] → generate`. 피드백이 있으면 `revise.md`를 쓴다 | 시도 실패 |
 | `POST /api/evaluate` | 후보를 Rubric으로 평가. workflow에 evaluator가 있을 때만 호출된다 | **이미지는 유지**하고 평가 오류만 기록 |
+| `POST /api/propose` | 지금 기준과 피드백(최근 60개)을 받아 새 기준을 최대 4개 제안. 형식이 틀리면 한 번만 다시 묻고, 두 번 다 하루 한도에 센다. 근거 피드백이 없는 제안은 버린다 | 기준은 그대로 두고 오류를 제안 기록에 남김 |
 
 생성과 평가를 따로 부르므로 평가가 실패하거나 탭이 닫혀도 이미 받은 이미지는 남는다.
 

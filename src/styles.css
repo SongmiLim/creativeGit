@@ -221,3 +221,34 @@ button.brand:hover:enabled { background: none; }
 .project-branches { display: flex; flex-wrap: wrap; gap: 4px; }
 .project > .row { margin-top: auto; min-width: 0; }
 .empty p.row { justify-content: center; }
+
+/* Evaluation criteria */
+.side-foot > button { display: flex; }
+.rubric { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
+.rubric h1 { font-size: 16px; }
+.rubric h2 { font-size: 15px; }
+.rubric-body { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); min-height: 0; }
+.rubric-body > section { display: flex; flex-direction: column; gap: 14px; padding: 20px 24px; overflow: auto; }
+.rubric-body > section > * { flex: none; }
+.rubric-body > section:first-child { background: var(--panel); border-right: 1px solid var(--line); }
+.rubric ul, .rubric ol { margin: 0; padding: 0; list-style: none; }
+.rubric fieldset .row > select { width: 120px; flex: none; }
+.rubric fieldset > button { justify-self: end; }
+.rubric fieldset .hint li { margin-top: 3px; padding-left: 10px; border-left: 2px solid var(--line2); }
+.rubric .segmented { justify-self: start; }
+.rubric .record .note { margin-top: 8px; }
+.criteria, .history, .feedback-list, .proposal { display: grid; gap: 12px; }
+ul.criteria > li { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+ul.criteria p { margin-top: 3px; }
+.proposal { padding: 16px; background: var(--panel); border: 1px solid var(--line2); border-radius: 8px; }
+.feedback-list > li { display: flex; gap: 12px; }
+.feedback-list img { width: 72px; height: 54px; object-fit: cover; border-radius: 5px; flex: none; }
+.feedback-list button { padding-left: 0; }
+.checklist { display: grid; gap: 7px; }
+.check-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+.check-row .small { padding: 5px 6px; font-size: 11px; white-space: nowrap; }
+.hard { color: var(--amber); }
+@media (max-width: 800px) {
+  .rubric-body { grid-template-columns: minmax(0, 1fr); }
+  .rubric-body > section { overflow: visible; }
+}

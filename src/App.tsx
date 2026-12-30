@@ -8,6 +8,7 @@ import { nickname, ownVersions, signOutOwner } from "./store/client";
 import { checkoutTargets, Inspector, type CommitActions } from "./components/Inspector";
 import { Sidebar } from "./components/Sidebar";
 import { ImageBase } from "./components/ui";
+import { RubricView } from "./rubric/RubricView";
 import { MergeView } from "./merge/MergeView";
 import type { LocalSummary } from "./store/local";
 import type { AppStatus, Project, ProjectList, RepoState } from "./types";
@@ -17,6 +18,7 @@ import { branchesAt, menuPoint, short } from "./util";
 //   #/                       all projects
 //   #/<projectId>            repository
 //   #/<projectId>/<session>  merge workspace
+//   #/<projectId>/rubric     evaluation criteria
 const readRoute = () => {
   const [, projectId, sessionId] = location.hash.split("/");
   return { projectId: projectId || null, sessionId: sessionId || null };
@@ -369,7 +371,9 @@ export function App() {
         {canChange && !route.sessionId && <button className="primary" onClick={actions.importImage}>＋ 이미지 추가하기</button>}
       </header>
 
-      {route.sessionId ? (
+      {route.sessionId === "rubric" ? (
+        <RubricView key={projectId} projectId={projectId} status={status} say={say} onError={fail} onBack={() => go(projectId)} onOpenSession={actions.openSession} />
+      ) : route.sessionId ? (
         <MergeView
           key={route.sessionId}
           sessionId={route.sessionId}
@@ -377,6 +381,7 @@ export function App() {
           status={status}
           say={say}
           onError={fail}
+          onManageRubric={() => go(projectId, "rubric")}
           onBack={(commitId) => {
             if (commitId) setSelectedId(commitId);
             go(projectId);
@@ -395,6 +400,7 @@ export function App() {
               say(`${name} 브랜치를 되살렸습니다.`);
             }, fail)}
             onOpenSession={actions.openSession}
+            onRubric={() => go(projectId, "rubric")}
           />
           <CommitGraph
             repo={repo}

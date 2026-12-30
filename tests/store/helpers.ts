@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { type Outcome } from "../../server/store/merges";
 import { createStore } from "../../server/store/handler";
 import type { Database } from "../../server/store/db";
 import { localDatabase, localImages } from "../../server/store/local";
 import { postgresDatabase } from "../../server/store/postgres";
 import type { Visitor } from "../../server/store/repository";
+import { installSchema } from "../../server/store/schema";
 import { installSamples } from "../../server/store/samples";
 import type { MergeConfig } from "../../server/config";
 import type { RepoState } from "../../server/types";
@@ -44,7 +44,7 @@ export async function openStore({ dailyProjects = 1000 } = {}) {
     for (const { tablename } of await tx.query("select tablename from pg_tables where schemaname = 'public'")) await tx.query(`drop table "${tablename}" cascade`);
     await tx.query("drop function if exists keep_commits");
   });
-  await db.script(readFileSync("server/store/schema.sql", "utf8"));
+  await installSchema(db);
   const images = localImages();
   const store = createStore({ db, images, ownerKey: OWNER_KEY, dailyProjects });
   return { db, images, ...store };

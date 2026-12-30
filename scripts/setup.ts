@@ -1,9 +1,9 @@
-import { readFileSync } from "node:fs";
 import { StorageClient } from "@supabase/storage-js";
 import { LIMITS } from "../server/store/assets";
 import { createStore } from "../server/store/handler";
 import { BUCKET, supabaseImages } from "../server/store/images";
 import { postgresDatabase } from "../server/store/postgres";
+import { installSchema } from "../server/store/schema";
 import { installSamples } from "../server/store/samples";
 
 const NAMES = ["DATABASE_URL", "SUPABASE_URL", "SUPABASE_SECRET_KEY", "OWNER_KEY"] as const;
@@ -25,9 +25,8 @@ export async function setup(raw: Record<string, string | undefined>): Promise<vo
   const env = check(raw);
   const db = postgresDatabase(env.DATABASE_URL);
   try {
-    const [row] = await db.transaction((tx) => tx.query("select to_regclass('public.creators') is not null as found"));
-    if (!row!.found) await db.script(readFileSync("server/store/schema.sql", "utf8"));
-    console.log(row!.found ? "테이블이 이미 있습니다." : "테이블을 만들었습니다.");
+    const tables = await installSchema(db);
+    console.log(tables.length ? `테이블을 만들었습니다: ${tables.join(", ")}` : "테이블이 이미 있습니다.");
 
     const base = `${env.SUPABASE_URL.replace(/\/+$/, "")}/storage/v1`;
     const storage = new StorageClient(base, { apikey: env.SUPABASE_SECRET_KEY, Authorization: `Bearer ${env.SUPABASE_SECRET_KEY}` });

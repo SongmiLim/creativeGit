@@ -3,9 +3,10 @@ import { DEMO_PAIR } from "../../server/demoPair";
 import { api, exportSession, type GenerateRequest } from "../api";
 import { ConfirmDialog } from "../components/dialogs";
 import { AssetImage, Lightbox, Thumb } from "../components/ui";
-import type { AppStatus, Attempt, Mode, RepoState, Session } from "../types";
+import type { AppStatus, Attempt, Mode, RepoState, RubricState, Session } from "../types";
 import { fileProblem, formatDate, IMAGE_TYPES, SESSION_LABEL, short } from "../util";
 import { ApproveDialog } from "./ApproveDialog";
+import { Checklist } from "./Checklist";
 import { ReviewPanel } from "./ReviewPanel";
 import { useDraft } from "./useDraft";
 
@@ -14,6 +15,7 @@ type Props = {
   repo: RepoState;
   status: AppStatus | null;
   onBack: (selectCommit?: string) => void;
+  onManageRubric: () => void;
   say: (text: string) => void;
   onError: (error: unknown) => void;
 };
@@ -45,9 +47,11 @@ const MODE_LABEL = { initial: "만들기", regenerate: "다시 만들기", revis
 const ATTEMPT_LABEL = { running: "만드는 중", succeeded: "완료", failed: "실패", cancelled: "취소됨" };
 const STATUS_TAG = { draft: "", running: "warn", review: "warn", error: "red", approved: "green", cancelled: "" };
 
-function Workspace({ session, setSession, repo, status, onBack, say, onError }: Props & { session: Session; setSession: (s: Session) => void }) {
+function Workspace({ session, setSession, repo, status, onBack, onManageRubric, say, onError }: Props & { session: Session; setSession: (s: Session) => void }) {
   const [viewId, setViewId] = useState(session.selectedAttemptId);
   const [compare, setCompare] = useState<"none" | "A" | "B">("none");
+  const [rubric, setRubric] = useState<RubricState | null>(null);
+  useEffect(() => void api.rubric(session.projectId).then(setRubric, onError), [session.projectId, onError]);
   const [pending, setPending] = useState(false);
   const [modal, setModal] = useState<"approve" | "discard" | null>(null);
   const [zoomed, setZoomed] = useState<{ assetId: string; title: string } | null>(null);
@@ -286,6 +290,10 @@ function Workspace({ session, setSession, repo, status, onBack, say, onError }: 
           <ReviewPanel
             key={view.id}
             attempt={view}
+            checklist={rubric && (
+              <Checklist attempt={view} rubric={rubric} readOnly={readOnly} busy={busy} onManage={onManageRubric}
+                onCheck={(criterionId, verdict) => act(() => api.check(session.id, view.id, criterionId, verdict))} />
+            )}
             readOnly={readOnly}
             busy={busy}
             canGenerate={engine !== null}

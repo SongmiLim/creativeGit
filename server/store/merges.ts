@@ -2,11 +2,12 @@
 //
 // The browser runs the AI steps (POST /api/merge, /api/evaluate) and reports back here: `begin`
 // before, `record` after. Neither touches commits or branches. Only `approve` does.
-import type { Attempt, FeedbackType, Judgment, Session } from "../types.js";
+import type { Attempt, Criterion, FeedbackType, Judgment, Session, Verdict } from "../types.js";
 import { type Database, find, insert, newId, notFound, now, read, refuse, type Tx, update } from "./db.js";
 import {
   addBranch, addCommit, editProject, getBranch, getCommit, headCommitId, moveBranch, type ProjectRow, requireAsset, setHead, viewProject, type Visitor,
 } from "./repository.js";
+import { fixRubric } from "./rubrics.js";
 
 export const MAX_TEXT = 4000;
 const MAX_ATTEMPTS = 100; // per session
@@ -98,7 +99,7 @@ export type Outcome = Partial<
 >;
 
 export class Merges {
-  constructor(private db: Database) {}
+  constructor(private db: Database, private starter: Criterion[]) {}
 
   // --- session --------------------------------------------------------------
 
@@ -261,6 +262,19 @@ export class Merges {
       const attempt = await getAttempt(tx, sessionId, attemptId);
       if (!attempt.config?.rubric?.criteria.some((c) => c.id === criterionId)) throw notFound("평가 항목");
       const entry = { id: newId(), type: "judgment" as const, criterionId, judgment, text: "", createdAt: now() };
+      await putAttempt(tx, attemptId, { feedback: [...attempt.feedback, entry] });
+    });
+    return this.detail(who, sessionId);
+  }
+
+  /** The person's own verdict on one of the project's criteria. Works like `judge`. */
+  async check(who: Visitor, sessionId: string, attemptId: string, criterionId: string, verdict: Verdict | null): Promise<Session> {
+    await this.db.transaction(async (tx) => {
+      const { session } = await openSession(tx, who, sessionId);
+      const attempt = await getAttempt(tx, sessionId, attemptId);
+      if (attempt.status !== "succeeded") throw refuse("no_candidate", "완성된 결과를 골라 주세요.");
+      if (!(await fixRubric(tx, session.projectId, this.starter)).criteria.some((c) => c.id === criterionId)) throw notFound("평가 기준");
+      const entry = { id: newId(), type: "check" as const, criterionId, judgment: null, verdict, text: "", createdAt: now() };
       await putAttempt(tx, attemptId, { feedback: [...attempt.feedback, entry] });
     });
     return this.detail(who, sessionId);

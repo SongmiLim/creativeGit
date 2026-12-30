@@ -64,7 +64,7 @@ DATA_MODEL의 I1(불변), I2, I3, I6, I8, I9, I10을 트리거, 외래 키, 유�
    | `SUPABASE_SECRET_KEY` | API Keys의 Secret key(`sb_secret_…`). publishable 키가 아니다 |
    | `OWNER_KEY` | 무작위 43자(영문, 숫자, `-`, `_`) |
 
-3. `npm run db:setup`을 실행한다. 테이블, 이미지 저장소, 예시 프로젝트를 만든다. 여러 번 실행해도 된다.
+3. `npm run db:setup`을 실행한다. 테이블, 이미지 저장소, 예시 프로젝트를 만든다. 여러 번 실행해도 되고, 새 버전에서 늘어난 테이블이 있으면 그것만 더한다. 새 테이블이 필요한 버전은 **배포하기 전에** 실행한다.
 4. Vercel의 Environment Variables에 같은 네 값을 넣고 다시 배포한다.
 
 **지역:** DB는 시드니(`ap-southeast-2`)에 있고, `vercel.json`의 `regions`도 시드니(`syd1`)로 맞췄다. 요청 하나가 DB를 3~18번 부르므로 둘이 멀면 느리다. 한국의 PC에서 시드니 DB를 직접 부르면 한 번에 약 0.2초, 커밋 하나에 약 8초가 걸렸다(2026-12-30). DB의 지역을 바꾸면 `regions`도 바꾼다.

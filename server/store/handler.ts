@@ -1,16 +1,18 @@
 // POST /api/store: every read and change of the stored projects. Body: { "call": name, "args": {...} }.
 // The caller's key travels in a header and is only ever compared or hashed, never stored or logged.
 import { createHash, timingSafeEqual } from "node:crypto";
+import { type Criterion, readRubric } from "../config.js";
 import { badRequest, ServerError } from "../errors.js";
 import { route } from "../handlers.js";
 import { MemoryLimiter } from "../limits.js";
-import type { Judgment } from "../types.js";
+import type { Decision, Judgment, ProposalItem, Verdict } from "../types.js";
 import { type AssetInfo, Assets } from "./assets.js";
 import { Copies, type LocalProject } from "./copies.js";
 import type { Database } from "./db.js";
 import type { ImageStore } from "./images.js";
 import { Merges, type Outcome } from "./merges.js";
 import { Repository, type Visitor } from "./repository.js";
+import { type CriterionDraft, type NewProposal, Rubrics } from "./rubrics.js";
 
 const MAX_BODY = 200_000;
 const MAX_MOVE_BODY = 4_000_000; // a whole project's records; Vercel stops at 4.5 MB
@@ -33,6 +35,7 @@ class Args {
   size = (name: string) => this.read<number>(name, (v) => Number.isInteger(v) && v > 0 && v < 2 ** 31);
   one = <T extends string>(name: string, options: readonly T[]) => this.read<T>(name, (v) => options.includes(v));
   object = <T>(name: string) => this.read<T>(name, isObject);
+  any = (name: string) => this.values[name]; // for listOf, which does the checking
   has = (name: string) => this.values[name] !== undefined && this.values[name] !== null;
   maybe = <T>(name: string, read: (name: string) => T): T | undefined => (this.has(name) ? read(name) : undefined);
 }
@@ -60,6 +63,29 @@ function outcome(raw: Record<string, unknown>): Outcome {
   };
 }
 
+const isText = (v: unknown) => typeof v === "string" && v.length <= 2000 && !v.includes("\0");
+const isDraft = (v: any) => isObject(v) && isText(v.label) && isText(v.definition) && (v.requirement === "hard" || v.requirement === "soft");
+/** A list whose entries all pass. The entries are rebuilt, so unknown fields are never stored. */
+function listOf<T>(value: unknown, max: number, valid: (v: any) => boolean, build: (v: any) => T): T[] {
+  if (!Array.isArray(value) || value.length > max || !value.every(valid)) throw badRequest("The list is not valid.");
+  return value.map(build);
+}
+const ids = (value: unknown) => listOf(value, 500, isId, (v) => v as string);
+const wording = ({ label, definition, requirement }: any) => ({ label, definition, requirement });
+
+function proposal(raw: Record<string, unknown>): NewProposal {
+  const a = new Args(raw);
+  return {
+    basedOn: a.size("basedOn"), feedbackIds: ids(raw.feedbackIds),
+    items: listOf(raw.items, 10, (v) => isDraft(v) && isText(v.reason) && (v.replaces === null || isText(v.replaces)), (v): ProposalItem => ({
+      ...wording(v), reason: v.reason, replaces: v.replaces, feedbackIds: ids(v.feedbackIds),
+    })),
+    isMock: a.flag("isMock"), model: a.maybe("model", (n) => a.text(n, 200)) ?? null, config: a.maybe("config", (n) => a.object<any>(n)) ?? null,
+    actualPrompt: a.maybe("actualPrompt", (n) => a.text(n, 100_000)) ?? null, error: a.maybe("error", (n) => a.text(n, 2000)) ?? null,
+    durationMs: a.maybe("durationMs", a.size) ?? null,
+  };
+}
+
 /** Checks the shape of a moved project. Lengths, statuses and references are checked by the database. */
 function localProject(raw: any): LocalProject {
   const list = (v: unknown, max: number) => Array.isArray(v) && v.length <= max && v.every(isObject);
@@ -73,11 +99,12 @@ function localProject(raw: any): LocalProject {
   return raw as LocalProject;
 }
 
-type Options = { db: Database; images: ImageStore; ownerKey?: string; dailyProjects?: number };
+type Options = { db: Database; images: ImageStore; ownerKey?: string; dailyProjects?: number; starter?: Criterion[] };
 
-export function createStore({ db, images, ownerKey, dailyProjects = 30 }: Options) {
+export function createStore({ db, images, ownerKey, dailyProjects = 30, starter = readRubric(process.cwd(), "starter-v1").criteria }: Options) {
   const repo = new Repository(db, images.publicBase);
-  const merges = new Merges(db);
+  const merges = new Merges(db, starter);
+  const rubrics = new Rubrics(db, starter);
   const assets = new Assets(db, images);
   const copies = new Copies(db, images, repo, assets);
   const created = new MemoryLimiter(dailyProjects * 20, dailyProjects);
@@ -134,6 +161,13 @@ export function createStore({ db, images, ownerKey, dailyProjects = 30 }: Option
     importCandidate: (who, a) => merges.importCandidate(who, a.id("sessionId"), a.hash("assetId")),
     saveNote: (who, a) => merges.saveNote(who, a.id("sessionId"), a.id("attemptId"), a.text("note")),
     judge: (who, a) => merges.judge(who, a.id("sessionId"), a.id("attemptId"), a.text("criterionId", 200), a.maybe("judgment", (n) => a.one<Judgment>(n, ["agree", "disagree", "unsure"])) ?? null),
+    check: (who, a) => merges.check(who, a.id("sessionId"), a.id("attemptId"), a.text("criterionId", 200), a.maybe("verdict", (n) => a.one<Verdict>(n, ["pass", "needs_revision", "uncertain"])) ?? null),
+
+    rubric: (who, a) => rubrics.state(who, a.id("projectId")),
+    saveRubric: (who, a) => rubrics.save(who, a.id("projectId"), a.size("basedOn"), listOf(a.any("criteria"), 50, (v) => isDraft(v) && (v.id === undefined || isText(v.id)), (v): CriterionDraft => ({ id: v.id, ...wording(v) })), a.text("note", 500), a.text("author")),
+    addProposal: (who, a) => rubrics.addProposal(who, a.id("projectId"), proposal(a.object("proposal"))),
+    decideProposal: (who, a) => rubrics.decide(who, a.id("projectId"), a.id("proposalId"), listOf(a.any("decisions"), 10, (v) => isDraft(v) && isText(v.reason) && typeof v.accepted === "boolean", (v): Decision => ({ accepted: v.accepted, ...wording(v), reason: v.reason })), a.text("author")),
+
     approve: (who, a) => merges.approve(who, a.id("sessionId"), a.id("attemptId"), a.text("message"), a.text("author"), a.maybe("newBranch", a.text) ?? null),
   };
   const CREATES = new Set(["createProject", "fork", "moveStart"]);
@@ -154,7 +188,7 @@ export function createStore({ db, images, ownerKey, dailyProjects = 30 }: Option
     }
     return calls[body.call]!(who, new Args(body.args));
   });
-  return { handle, repo, merges, assets, copies };
+  return { handle, repo, merges, rubrics, assets, copies };
 }
 
 /** Until the database is configured, the rest of the site still answers. */

@@ -10,9 +10,10 @@ type Props = {
   onMenu: (branch: string, x: number, y: number) => void;
   onRestore: (branch: string) => void;
   onOpenSession: (id: string) => void;
+  onRubric: () => void;
 };
 
-export function Sidebar({ repo, canChange, onCheckout, onNewBranch, onMenu, onRestore, onOpenSession }: Props) {
+export function Sidebar({ repo, canChange, onCheckout, onNewBranch, onMenu, onRestore, onOpenSession, onRubric }: Props) {
   const canEdit = repo.project.mine;
   const open = repo.sessions.filter((s) => s.status !== "approved" && s.status !== "cancelled");
   return (
@@ -67,6 +68,7 @@ export function Sidebar({ repo, canChange, onCheckout, onNewBranch, onMenu, onRe
         </details>
       )}
       <div className="side-foot">
+        <button className="small ghost" onClick={onRubric}>☑ 평가 기준</button>
         <button className="small ghost" onClick={() => exportProject(repo.project.id)}>↓ 작업 기록 내려받기</button>
         <p className="hint" lang="ko">{canEdit ? "누구나 볼 수 있고, 나만 바꿀 수 있습니다." : "자유롭게 추가하고 합쳐 보세요. 원본은 바뀌지 않고 내 작업으로 따로 저장됩니다."}</p>
       </div>

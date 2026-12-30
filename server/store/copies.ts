@@ -1,7 +1,7 @@
 // Whole projects at once: forking someone's project, installing the samples, and moving work that
 // an earlier version of the app kept in the browser.
 import { createHash } from "node:crypto";
-import type { Attempt, Session } from "../types.js";
+import type { Attempt, Criterion, Session } from "../types.js";
 import { type AssetInfo, type AssetRow, type Assets, checkRoom, pathsOf, sniffMime } from "./assets.js";
 import { type Database, find, insert, newId, now, read, refuse, type Tx, update } from "./db.js";
 import type { ImageStore } from "./images.js";
@@ -12,6 +12,7 @@ type Contents = {
   head: { branch: string | null; commitId: string | null };
   branches: { name: string; commitId: string | null; archived?: boolean }[];
   commits: CommitCopy[]; // parents before children
+  criteria?: Criterion[];
 };
 
 /** A project as the earlier version of the app stored it in the browser. */
@@ -28,7 +29,7 @@ export type Sample = {
 };
 
 /** Fills an empty project. The database checks that every reference exists. */
-async function fill(tx: Tx, projectId: string, { head, branches, commits }: Contents): Promise<void> {
+async function fill(tx: Tx, projectId: string, { head, branches, commits, criteria }: Contents): Promise<void> {
   for (const [i, { parents, ...commit }] of commits.entries()) {
     await requireAsset(tx, projectId, commit.assetId);
     await insert(tx, "commits", { ...commit, projectId, seq: i + 1, parentA: parents[0], parentB: parents[1] });
@@ -40,22 +41,25 @@ async function fill(tx: Tx, projectId: string, { head, branches, commits }: Cont
     // A millisecond apart, because branches are listed by age.
     await insert(tx, "branches", { projectId, key: name.toLowerCase(), name, commitId, archived, createdAt: new Date(start + i).toISOString() });
   }
+  if (criteria) await insert(tx, "rubrics", { projectId, number: 1, criteria, note: "원본 프로젝트의 기준으로 시작", author: "", byOwner: false, createdAt: now() });
   await setHead(tx, projectId, head.branch ? { branch: head.branch } : { commit: head.commitId! });
 }
 
 export class Copies {
   constructor(private db: Database, private images: ImageStore, private repo: Repository, private assets: Assets) {}
 
-  /** Copies the visible branches and commits with their images. Merge records stay with the original. */
+  /** Copies the visible branches and commits with their images. Merge records stay with the original; its criteria in use come along. */
   async fork(who: Visitor, sourceId: string): Promise<string> {
     const source = await this.repo.state(who, sourceId);
     const ids = new Map(source.commits.map((c) => [c.id, newId()]));
     const renamed = (id: string | null) => id && ids.get(id)!;
     const used = new Set(source.commits.map((c) => c.assetId));
+    const [rubric] = await read(this.db, (tx) => find<{ criteria: Criterion[] }>(tx, "rubrics", { projectId: sourceId }, "order by number desc limit 1"));
     const assets = (await read(this.db, (tx) => find<AssetRow>(tx, "assets", { projectId: sourceId, stored: true }))).filter((a) => used.has(a.id));
     return this.build(who, { name: source.project.name, forkedFrom: source.project.name }, assets, (id, target) =>
       Promise.all(pathsOf(sourceId, id).map((path, i) => this.images.copy(path, pathsOf(target, id)[i]!))),
     {
+      criteria: rubric?.criteria,
       head: { branch: source.head.branch, commitId: renamed(source.head.commitId) },
       branches: source.branches.map((b) => ({ name: b.name, commitId: renamed(b.commitId) })),
       commits: source.commits.map(({ assetId, message, author, byOwner, createdAt, id, parents }) => ({

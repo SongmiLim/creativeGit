@@ -1,0 +1,9 @@
+{
+  "version": "propose-v0",
+  "description": "Groups a project's written feedback and proposes evaluation criteria. A person accepts or rejects every one.",
+  "proposer": {
+    "adapter": "cloudflare",
+    "parameters": { "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast", "maxTokens": 1500, "temperature": 0.2 }
+  },
+  "prompt": "propose-v0"
+}

@@ -24,6 +24,8 @@ export type MergeConfig = {
   rubric: Rubric | null;
 };
 
+export type ProposalConfig = { version: string; description?: string; proposer: StepSpec; prompt: string; promptText: string };
+
 const PLACEHOLDER = /\{\{(\w+)\}\}/g;
 const PROMPT_VARIABLES = new Set(["intent", "feedback", "plan"]);
 
@@ -47,7 +49,7 @@ function readJson(root: string, folder: string, version: string): Record<string,
   return value;
 }
 
-function readRubric(root: string, version: string): Rubric {
+export function readRubric(root: string, version: string): Rubric {
   const rubric = readJson(root, "rubrics", version);
   const where = `rubrics/${version}.json`;
   if (!Array.isArray(rubric.criteria) || !rubric.criteria.length) {
@@ -94,6 +96,14 @@ export function loadConfig(root: string, version: string): MergeConfig {
   };
 }
 
+/** The step that proposes criteria. The whole prompt is returned, so it can be stored with the result. */
+export function loadProposalConfig(root: string, version: string): ProposalConfig {
+  const config = readJson(root, "workflows", version);
+  if (typeof config.proposer?.adapter !== "string") throw configError(`workflows/${version}.json: "proposer" needs an "adapter"`);
+  return { ...config, promptText: read(root, `prompts/${config.prompt}/propose.md`).trim() } as ProposalConfig;
+}
+
 /** One pass, so text typed by the user is never treated as a template. */
-export const renderPrompt = (template: string, values: { intent: string; feedback: string; plan: string }) =>
-  template.replace(PLACEHOLDER, (_, name: keyof typeof values) => values[name] ?? "").trim();
+export const renderTemplate = (template: string, values: Record<string, string>) =>
+  template.replace(PLACEHOLDER, (_, name: string) => values[name] ?? "").trim();
+export const renderPrompt = (template: string, values: { intent: string; feedback: string; plan: string }) => renderTemplate(template, values);

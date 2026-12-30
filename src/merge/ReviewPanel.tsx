@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import type { Attempt, Feedback, FeedbackType, Judgment } from "../types";
 import { useDraft } from "./useDraft";
 
@@ -15,6 +15,7 @@ export const FEEDBACK_LABEL: Record<FeedbackType, string> = {
 
 type Props = {
   attempt: Attempt; // status is "succeeded"
+  checklist: ReactNode;
   readOnly: boolean;
   busy: boolean;
   canGenerate: boolean; // false until the server has said whether AI is on
@@ -27,7 +28,7 @@ type Props = {
 };
 
 /** Mounted with key={attempt.id}, so each attempt keeps its own note. */
-export function ReviewPanel({ attempt, readOnly, busy, canGenerate, onJudge, saveNote, requestChanged, onRegenerate, onApprove, onError }: Props) {
+export function ReviewPanel({ attempt, checklist, readOnly, busy, canGenerate, onJudge, saveNote, requestChanged, onRegenerate, onApprove, onError }: Props) {
   const note = useDraft(attempt.draftNote, saveNote, onError);
   const [type, setType] = useState<FeedbackType>("correction");
   const hasNote = note.value.trim() !== "";
@@ -35,7 +36,7 @@ export function ReviewPanel({ attempt, readOnly, busy, canGenerate, onJudge, sav
   const criterion = (id: string) => attempt.config?.rubric?.criteria.find((c) => c.id === id);
   const latestJudgment = (id: string) =>
     attempt.feedback.findLast((f) => f.type === "judgment" && f.criterionId === id)?.judgment ?? "";
-  const comments = attempt.feedback.filter((f): f is Feedback & { type: FeedbackType } => f.type !== "judgment");
+  const comments = attempt.feedback.filter((f): f is Feedback & { type: FeedbackType } => f.type !== "judgment" && f.type !== "check");
 
   return (
     <>
@@ -78,6 +79,8 @@ export function ReviewPanel({ attempt, readOnly, busy, canGenerate, onJudge, sav
       ) : (
         <p className="note">{attempt.error ?? "AI 평가가 없습니다. 직접 보고 판단해 주세요."}</p>
       )}
+
+      {checklist}
 
       {comments.map((f) => (
         <div key={f.id} className="note"><b>{FEEDBACK_LABEL[f.type].split(":")[0]}</b><br />{f.text}</div>
