@@ -1,33 +1,33 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { useSubmit } from "../components/dialogs";
-import { Thumb } from "../components/ui";
+import { Resizer } from "../components/Resizer";
 import { FEEDBACK_LABEL } from "../merge/ReviewPanel";
-import type { AppStatus, Criterion, Decision, FeedbackEntry, Proposal, RubricState, Verdict } from "../types";
+import type { AppStatus, Criterion, Decision, FeedbackEntry, ManageState, Proposal, Verdict } from "../types";
 import { ENOUGH_FEEDBACK, formatDate, newFeedback } from "../util";
 
-type Props = { projectId: string; status: AppStatus | null; onBack: () => void; onOpenSession: (id: string) => void; say: (text: string) => void; onError: (error: unknown) => void };
-type Draft = Pick<Criterion, "label" | "definition" | "requirement"> & { id?: string };
+type Props = { status: AppStatus | null; onBack: () => void; onOpenSession: (projectId: string, sessionId: string) => void; say: (text: string) => void; onError: (error: unknown) => void };
+type Draft = Pick<Criterion, "label" | "definition" | "requirement" | "prompt" | "startsOff"> & { id?: string };
 
 const REQUIREMENT = { hard: "꼭 지킬 것", soft: "가능하면" };
 const kind = (f: FeedbackEntry) => FEEDBACK_LABEL[f.type].split(":")[0];
 
-/** Criteria in use, the feedback people left, and what the AI proposes to change. A person decides. */
-export function RubricView({ projectId, status, onBack, onOpenSession, say, onError }: Props) {
-  const [state, setState] = useState<RubricState | null>(null);
+/** For the site owner: the common criteria, what everyone wrote, and what the AI proposes to change. */
+export function RubricView({ status, onBack, onOpenSession, say, onError }: Props) {
+  const [state, setState] = useState<ManageState | null>(null);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(false);
   const [asking, setAsking] = useState(false);
   useEffect(() => {
     let current = true;
-    api.rubric(projectId).then((value) => current && setState(value), (problem: Error) => current && setError(problem.message));
+    api.manage().then((value) => current && setState(value), (problem: Error) => current && setError(problem.message));
     return () => {
       current = false;
     };
-  }, [projectId]);
+  }, []);
   if (!state) return <main className="empty">{error ? <div role="alert"><b>{error}</b><p><button onClick={onBack}>← 버전 그래프</button></p></div> : "불러오는 중…"}</main>;
 
-  const { mine, versions, proposals, feedback, checks } = state;
+  const { versions, proposals, feedback, checks } = state;
   const rubric = versions.at(-1)!;
   const open = proposals.filter((p) => !p.decisions && p.items.length > 0);
   const decided = proposals.filter((p) => p.decisions);
@@ -40,12 +40,13 @@ export function RubricView({ projectId, status, onBack, onOpenSession, say, onEr
   const loose = feedback.filter((f) => !grouped.has(f.id));
   const label = (id: string | null) => versions.flatMap((v) => v.criteria).find((c) => c.id === id)?.label;
   const adopted = (ids: string[]) => sorted?.items.findIndex((item, i) => sorted.decisions?.[i]?.accepted && item.feedbackIds.some((id) => ids.includes(id))) ?? -1;
+  const people = (ids: string[]) => new Set(feedback.filter((f) => ids.includes(f.id)).map((f) => f.person)).size;
   const entries = (list: FeedbackEntry[]) => <FeedbackList list={list} onOpenSession={onOpenSession} />;
 
   const ask = async () => {
     setAsking(true);
     try {
-      const next = await api.propose(projectId, live ? "live" : "mock", state);
+      const next = await api.propose(live ? "live" : "mock", state);
       setState(next);
       const found = next.proposals.at(-1)!.items.length;
       say(found ? `기준 ${found}개를 제안받았습니다. 채택할지 골라 주세요.` : "새로 추가할 기준을 찾지 못했습니다. 지금 기준으로 충분해 보입니다.");
@@ -60,26 +61,26 @@ export function RubricView({ projectId, status, onBack, onOpenSession, say, onEr
     <main className="rubric">
       <div className="merge-head">
         <button className="ghost" onClick={onBack}>← 버전 그래프</button>
-        <h1>평가 기준</h1>
+        <h1>공통 기준 관리</h1>
         <span className="tag green">v{rubric.number}</span>
         <span className="spacer" />
-        <span className="hint">{mine ? "결과를 볼 때 쓰는 나만의 체크리스트입니다" : "보기만 할 수 있습니다"}</span>
+        <span className="hint">모두가 만들 때 쓰는 기준입니다. 관리자만 볼 수 있습니다</span>
       </div>
       <div className="rubric-body">
         <section aria-label="지금 기준">
           <div className="row">
             <h2>지금 기준 {rubric.criteria.length}개</h2>
             <span className="spacer" />
-            {mine && !editing && <button className="small" onClick={() => setEditing(true)}>✎ 직접 고치기</button>}
+            {!editing && <button className="small" onClick={() => setEditing(true)}>✎ 직접 고치기</button>}
           </div>
           {editing ? (
             <EditForm
               criteria={rubric.criteria}
               onCancel={() => setEditing(false)}
               onSave={async (drafts, note) => {
-                setState(await api.saveRubric(projectId, rubric.number, drafts, note));
+                setState(await api.saveCommon(rubric.number, drafts, note));
                 setEditing(false);
-                say(`평가 기준 v${rubric.number + 1}을 저장했습니다.`);
+                say(`공통 기준 v${rubric.number + 1}을 저장했습니다. 다음에 만드는 이미지부터 모두에게 적용됩니다.`);
               }}
             />
           ) : (
@@ -93,30 +94,29 @@ export function RubricView({ projectId, status, onBack, onOpenSession, say, onEr
           </ol>
         </section>
 
+        <Resizer panel="criteria" side="left" label="기준 칸 너비" />
         <section aria-label="피드백과 제안">
           <div className="row">
-            <h2>쌓인 피드백 {feedback.length}개</h2>
+            <h2>쌓인 피드백 {feedback.length}개</h2><span className="hint">{people(feedback.map((f) => f.id))}명</span>
             <span className="spacer" />
-            {mine && <button className="primary" disabled={asking || !status || !feedback.length || open.length > 0} onClick={ask}>{asking ? "피드백을 읽는 중…" : "✧ 피드백에서 기준 제안받기"}</button>}
+            <button className="primary" disabled={asking || !status || !feedback.length || open.length > 0} onClick={ask}>{asking ? "피드백을 읽는 중…" : "✧ 피드백에서 기준 제안받기"}</button>
           </div>
-          {mine && (
-            <p className="hint">
-              {!feedback.length ? "이미지를 합친 뒤 결과에 피드백을 적고 다시 만들면 여기에 모입니다."
-                : open.length ? "아래 제안을 먼저 결정해 주세요."
-                  : live ? "AI가 비슷한 피드백을 묶어 기준을 제안합니다. 채택은 직접 합니다. 피드백과 요청문이 Cloudflare Workers AI로 전송됩니다."
-                    : "데모 모드라서 예시 제안이 나옵니다. AI가 피드백을 읽지 않습니다."}
-            </p>
-          )}
-          {mine && fresh >= ENOUGH_FEEDBACK && !open.length && <p className="note ready">새 피드백이 {fresh}개 쌓였습니다. 기준을 제안받기 좋은 때입니다.</p>}
+          <p className="hint">
+            {!feedback.length ? "누군가 결과에 피드백을 적고 다시 만들거나 내 기준을 추가하면 여기에 모입니다."
+              : open.length ? "아래 제안을 먼저 결정해 주세요."
+                : live ? "AI가 비슷한 피드백을 묶어 기준을 제안합니다. 채택은 직접 합니다. 피드백과 요청문이 Cloudflare Workers AI로 전송됩니다."
+                  : "데모 모드라서 예시 제안이 나옵니다. AI가 피드백을 읽지 않습니다."}
+          </p>
+          {fresh >= ENOUGH_FEEDBACK && !open.length && <p className="note ready">새 피드백이 {fresh}개 쌓였습니다. 기준을 제안받기 좋은 때입니다.</p>}
           {total > 0 && <p className="note">지금까지 AI 제안 {total}개 중 {accepted}개를 채택하고 {total - accepted}개를 거절했습니다.</p>}
           {open.map((p) => (
             <ProposalForm
-              key={p.id} proposal={p} readOnly={!mine} feedback={feedback} criteria={versions.find((v) => v.number === p.basedOn)!.criteria}
+              key={p.id} proposal={p} feedback={feedback} criteria={versions.find((v) => v.number === p.basedOn)!.criteria}
               onDecide={async (decisions) => {
-                const next = await api.decideProposal(projectId, p.id, decisions);
+                const next = await api.decideProposal(p.id, decisions);
                 setState(next);
                 const now = next.versions.at(-1)!.number;
-                say(now > rubric.number ? `채택한 기준으로 평가 기준 v${now}을 만들었습니다.` : "제안을 모두 거절했습니다. 기준은 그대로입니다.");
+                say(now > rubric.number ? `공통 기준 v${now}을 만들었습니다. 다음에 만드는 이미지부터 모두에게 적용됩니다.` : "제안을 모두 거절했습니다. 기준은 그대로입니다.");
               }}
             />
           ))}
@@ -129,7 +129,7 @@ export function RubricView({ projectId, status, onBack, onOpenSession, say, onEr
                 return (
                   <details key={g.problem + g.feedbackIds[0]}>
                     <summary>
-                      <b>{g.problem}</b><span className="count">{g.feedbackIds.length}건</span><span className="spacer" />
+                      <b>{g.problem}</b><span className="count">{people(g.feedbackIds)}명 · {g.feedbackIds.length}번</span><span className="spacer" />
                       {added >= 0 ? <span className="tag green">기준 추가됨: {sorted.decisions![added]!.label}</span>
                         : covered ? <span className="tag">기준 있음: {covered}</span> : <span className="tag warn">기준 없음</span>}
                     </summary>
@@ -162,7 +162,7 @@ export function RubricView({ projectId, status, onBack, onOpenSession, say, onEr
 }
 
 /** Most often failed first, so the page answers "what goes wrong?" at a glance. */
-function CriteriaTable({ criteria, checks }: { criteria: Criterion[]; checks: RubricState["checks"] }) {
+function CriteriaTable({ criteria, checks }: { criteria: Criterion[]; checks: ManageState["checks"] }) {
   const count = (c: Criterion): Record<Verdict, number> => checks[c.id] ?? { pass: 0, needs_revision: 0, uncertain: 0 };
   return (
     <table className="criteria-table">
@@ -173,7 +173,7 @@ function CriteriaTable({ criteria, checks }: { criteria: Criterion[]; checks: Ru
           const judged = pass + failed;
           return (
             <tr key={c.id}>
-              <td><b>{c.label}</b><p className="hint">{c.definition}</p></td>
+              <td><b>{c.label}</b>{c.startsOff && <span className="hint"> · 처음엔 꺼짐</span>}<p className="hint">{c.definition}</p></td>
               <td><span className={`tag ${c.requirement === "hard" ? "warn" : ""}`}>{REQUIREMENT[c.requirement]}</span></td>
               <td title={`통과 ${pass}, 고쳐야 함 ${failed}, 모르겠음 ${uncertain}`}>
                 {judged ? <><b>{Math.round((pass / judged) * 100)}%</b><meter min={0} max={judged} value={pass} /><p className="hint">{judged}번 중 {pass}번</p></> : <span className="hint">아직 없음</span>}
@@ -187,16 +187,16 @@ function CriteriaTable({ criteria, checks }: { criteria: Criterion[]; checks: Ru
 }
 
 /** What people wrote, word for word, with who, when and about which result. */
-function FeedbackList({ list, onOpenSession }: { list: FeedbackEntry[]; onOpenSession: (id: string) => void }) {
+function FeedbackList({ list, onOpenSession }: { list: FeedbackEntry[]; onOpenSession: (projectId: string, sessionId: string) => void }) {
   return (
     <ul className="feedback-list">
       {list.map((f) => (
         <li key={f.id}>
-          {f.assetId && <button className="image-button" aria-label={`${f.attemptNumber}번 결과 보기`} onClick={() => onOpenSession(f.sessionId)}><Thumb assetId={f.assetId} alt="" /></button>}
           <div>
-            <p className="hint"><b>{f.author ?? "이름 없음"}</b> · {formatDate(f.createdAt)} · {kind(f)}</p>
+            <p className="hint"><b>{f.author ?? "이름 없음"}</b> · {formatDate(f.createdAt)} · {kind(f)} {f.kept && <span className="tag green" data-tip="본인이 앞으로도 반영해 달라고 고른 피드백입니다">앞으로도 반영</span>}</p>
             <p className="said">{f.text}</p>
-            <p className="hint">{f.attemptNumber}번 결과 · 요청: {f.request}{f.failed.length > 0 && ` · 고쳐야 함: ${f.failed.join(", ")}`}</p>
+            {f.source ? <p className="hint">{f.source.projectName} · 요청: {f.request}{f.failed.length > 0 && ` · 고쳐야 함: ${f.failed.join(", ")}`}</p> : <p className="hint">내 기준에 직접 적음</p>}
+            {f.source && <button className="small ghost" onClick={() => onOpenSession(f.source!.projectId, f.source!.sessionId)}>{f.source.attemptNumber}번 결과 보기 →</button>}
           </div>
         </li>
       ))}
@@ -215,6 +215,7 @@ function Fields({ value, onChange, disabled, name }: { value: Draft; onChange: (
         </select>
       </div>
       <input aria-label={`${name} 질문`} value={value.definition} maxLength={300} disabled={disabled} placeholder="예라고 답하면 통과인 질문 하나" onChange={(e) => onChange({ ...value, definition: e.target.value })} />
+      <input aria-label={`${name} 지시`} data-tip="이미지를 만들 때 AI에게 보내는 문장입니다" value={value.prompt ?? ""} maxLength={300} disabled={disabled} placeholder="AI에게 보낼 문장 (영어 추천, 비우면 질문을 보냄)" onChange={(e) => onChange({ ...value, prompt: e.target.value })} />
     </>
   );
 }
@@ -222,14 +223,18 @@ function Fields({ value, onChange, disabled, name }: { value: Draft; onChange: (
 function EditForm({ criteria, onSave, onCancel }: { criteria: Criterion[]; onSave: (drafts: Draft[], note: string) => Promise<void>; onCancel: () => void }) {
   const [rows, setRows] = useState<(Draft & { key: string })[]>(criteria.map((c) => ({ ...c, key: c.id })));
   const [note, setNote] = useState("");
-  const { error, busy, submit } = useSubmit(() => onSave(rows.map(({ id, label, definition, requirement }) => ({ id, label, definition, requirement })), note));
+  const { error, busy, submit } = useSubmit(() => onSave(rows.map(({ id, label, definition, requirement, prompt, startsOff }) => ({ id, label, definition, requirement, prompt, startsOff })), note));
   return (
     <form className="criteria" onSubmit={submit}>
       {rows.map((row, i) => (
         <fieldset key={row.key}>
           <legend>기준 {i + 1}</legend>
           <Fields name={`기준 ${i + 1}`} value={row} onChange={(next) => setRows(rows.map((r) => (r === row ? { ...next, key: row.key } : r)))} />
-          <button type="button" className="small ghost" onClick={() => setRows(rows.filter((r) => r !== row))}>✕ 빼기</button>
+          <div className="row">
+            <label className="check"><input type="checkbox" checked={!row.startsOff} onChange={(e) => setRows(rows.map((r) => (r === row ? { ...r, startsOff: !e.target.checked } : r)))} />처음부터 켜기</label>
+            <span className="spacer" />
+            <button type="button" className="small ghost" onClick={() => setRows(rows.filter((r) => r !== row))}>✕ 빼기</button>
+          </div>
         </fieldset>
       ))}
       <button type="button" onClick={() => setRows([...rows, { key: crypto.randomUUID(), label: "", definition: "", requirement: "soft" }])}>＋ 기준 추가하기</button>
@@ -243,10 +248,10 @@ function EditForm({ criteria, onSave, onCancel }: { criteria: Criterion[]; onSav
   );
 }
 
-function ProposalForm({ proposal, feedback, criteria, readOnly, onDecide }: {
-  proposal: Proposal; feedback: FeedbackEntry[]; criteria: Criterion[]; readOnly: boolean; onDecide: (decisions: Decision[]) => Promise<void>;
+function ProposalForm({ proposal, feedback, criteria, onDecide }: {
+  proposal: Proposal; feedback: FeedbackEntry[]; criteria: Criterion[]; onDecide: (decisions: Decision[]) => Promise<void>;
 }) {
-  const [rows, setRows] = useState(proposal.items.map(({ label, definition, requirement }) => ({ label, definition, requirement, accepted: null as boolean | null, reason: "" })));
+  const [rows, setRows] = useState(proposal.items.map(({ label, definition, requirement, prompt }) => ({ label, definition, requirement, prompt, accepted: null as boolean | null, reason: "" })));
   const { error, busy, submit } = useSubmit(async () => {
     await onDecide(rows.map((r) => ({ ...r, accepted: r.accepted! })));
   });
@@ -260,27 +265,23 @@ function ProposalForm({ proposal, feedback, criteria, readOnly, onDecide }: {
         return (
           <fieldset key={i}>
             <legend>{old ? `"${old.label}" 고치기` : "새 기준"}</legend>
-            <Fields name={`제안 ${i + 1}`} value={row} disabled={readOnly || row.accepted === false} onChange={(next) => set(i, next)} />
+            <Fields name={`제안 ${i + 1}`} value={row} disabled={row.accepted === false} onChange={({ label, definition, requirement, prompt = "" }) => set(i, { label, definition, requirement, prompt })} />
             {old && <p className="hint">지금: {old.definition}</p>}
             <p>{item.reason}</p>
             <div className="hint">
               근거 {item.feedbackIds.length}개
               <ul>{item.feedbackIds.map((id) => <li key={id}>“{feedback.find((f) => f.id === id)?.text}”</li>)}</ul>
             </div>
-            {!readOnly && (
-              <>
-                <div className="segmented" role="group" aria-label={`제안 ${i + 1} 결정`}>
-                  <button type="button" className="small" aria-pressed={row.accepted === true} onClick={() => set(i, { accepted: true })}>채택</button>
-                  <button type="button" className="small" aria-pressed={row.accepted === false} onClick={() => set(i, { accepted: false })}>거절</button>
-                </div>
-                {row.accepted !== null && <input aria-label={`제안 ${i + 1} 이유`} value={row.reason} maxLength={300} placeholder={row.accepted ? "채택한 이유 (선택)" : "거절한 이유 (선택)"} onChange={(e) => set(i, { reason: e.target.value })} />}
-              </>
-            )}
+            <div className="segmented" role="group" aria-label={`제안 ${i + 1} 결정`}>
+              <button type="button" className="small" aria-pressed={row.accepted === true} onClick={() => set(i, { accepted: true })}>채택</button>
+              <button type="button" className="small" aria-pressed={row.accepted === false} onClick={() => set(i, { accepted: false })}>거절</button>
+            </div>
+            {row.accepted !== null && <input aria-label={`제안 ${i + 1} 이유`} value={row.reason} maxLength={300} placeholder={row.accepted ? "채택한 이유 (선택)" : "거절한 이유 (선택)"} onChange={(e) => set(i, { reason: e.target.value })} />}
           </fieldset>
         );
       })}
       {error && <p className="error" role="alert">{error}</p>}
-      {!readOnly && <button className="primary" disabled={busy || rows.some((r) => r.accepted === null)}>{busy ? "저장하는 중…" : "결정 저장하기"}</button>}
+      <button className="primary" disabled={busy || rows.some((r) => r.accepted === null)}>{busy ? "저장하는 중…" : "결정 저장하기"}</button>
     </form>
   );
 }

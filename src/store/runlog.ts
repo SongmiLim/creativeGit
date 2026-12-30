@@ -1,5 +1,5 @@
 // Experiment log export. Copies recorded values only; it computes no quality scores.
-import type { Session } from "../types";
+import type { Session, UsedCriterion } from "../types";
 
 const quote = (text: string) => (text || "(empty)").split("\n").map((line) => `> ${line}`).join("\n");
 
@@ -17,6 +17,8 @@ export function sessionMarkdown(s: Session): string {
     const source = a.isMock ? "MOCK" : a.mode === "import" ? "imported image" : (a.model ?? "none");
     out.push(`## Attempt ${a.number} (${a.mode}, ${a.status})`, "", `- Source: ${source}`);
     if (a.parameters?.base) out.push(`- Base: ${a.parameters.base}`);
+    const criteria = (a.parameters?.criteria ?? []) as UsedCriterion[];
+    if (criteria.length) out.push(`- Criteria sent (${criteria.length}): ${criteria.map((c) => (c.personal ? `${c.label} (personal)` : c.label)).join(", ")}`);
     if (a.parentAttemptId) out.push(`- Revised from attempt ${number(a.parentAttemptId)}`);
     if (a.repeatedAttemptId) out.push(`- Same conditions as attempt ${number(a.repeatedAttemptId)}`);
     if (a.config) {

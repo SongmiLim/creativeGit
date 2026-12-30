@@ -30,10 +30,10 @@ export const SCHEMA = {
       items: {
         type: "object",
         properties: {
-          label: text, definition: text, requirement: { type: "string", enum: ["hard", "soft"] }, reason: text, replaces: text,
+          label: text, definition: text, rule: text, requirement: { type: "string", enum: ["hard", "soft"] }, reason: text, replaces: text,
           feedback: { type: "array", items: text },
         },
-        required: ["label", "definition", "requirement", "reason", "replaces", "feedback"],
+        required: ["label", "definition", "rule", "requirement", "reason", "replaces", "feedback"],
       },
     },
   },
@@ -77,7 +77,7 @@ export function readAnswer(value: any, { criteria, feedback }: ProposalInput): {
     const replaces = criterion(raw.replaces);
     const [label, definition, reason] = texts.map(oneLine) as [string, string, string];
     if (!replaces && criteria.some((c) => c.label === label)) continue; // already there
-    items.push({ label: label.slice(0, 60), definition: definition.slice(0, 300), requirement: raw.requirement, reason: reason.slice(0, 500), replaces, feedbackIds });
+    items.push({ label: label.slice(0, 60), definition: definition.slice(0, 300), requirement: raw.requirement, prompt: typeof raw.rule === "string" ? oneLine(raw.rule).slice(0, 300) : "", reason: reason.slice(0, 500), replaces, feedbackIds });
   }
   return { groups, items };
 }

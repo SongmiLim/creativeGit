@@ -6,6 +6,8 @@
 
 "Git의 개념을 창작에 적용하면 어떨까?"라는 호기심에서 출발한 개인 프로젝트다. 정답이 없는 시각적 병합을 AI와 사람이 함께 어떻게 개선할 수 있는지 실험한다.
 
+**풀고 싶은 불편:** 대화형 AI로 이미지를 만들거나 합치다가 고쳐 달라고 하면, 처음 넣은 원본이 아니라 방금 만든 이미지를 고치는 것처럼 보일 때가 많았다. 그래서 원본을 다시 첨부하거나 새 대화를 열어 처음부터 요청하곤 했다. 여기서는 몇 번을 고쳐도 **늘 원본 A와 B에서** 그동안의 피드백을 모두 반영해 다시 만든다. 두 방식의 결과가 얼마나 다른지가 이 프로젝트의 궁금한 점이다([실험 E7](docs/EXPERIMENTS.md)).
+
 **바로 쓰기:** https://creative-git.vercel.app (로그인 없음) · **사용법:** [사용자 가이드](docs/USER_GUIDE.md)
 
 이 문서는 프로젝트의 배경, 실행, 배포, 구조를 설명한다.
@@ -17,7 +19,7 @@
 | 기능 | 상태 |
 |---|---|
 | 업로드, Commit, Branch, Checkout, Merge, 승인, 기록 내보내기 | 동작함 |
-| **AI 모드** (Cloudflare Workers AI, FLUX.2 klein 4B) | 동작함. 키를 넣으면 켜진다. 2026-12-28에 배포본 API와 로컬 화면에서 데모 쌍으로 Generate와 Revise를 한 번씩, 모두 4회 확인했다 |
+| **AI 모드** (Cloudflare Workers AI, FLUX.2 klein 9B를 하루 3장까지 먼저 쓰고 그다음 4B) | 동작함. 키를 넣으면 켜진다. 2026-12-28에 배포본 API와 로컬 화면에서 데모 쌍으로 Generate와 Revise를 한 번씩, 모두 4회 확인했다 |
 | 서버 저장(Supabase), 프로젝트 관리 | 동작함 |
 | AI 평가 | 없음 |
 
@@ -69,7 +71,7 @@ Mock 모드는 이 데모 쌍에서만 이미지를 만든다. 다른 쌍은 **�
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | 둘 다 있어야 AI 모드가 켜진다 | 없음 |
 | `AI_DAILY_LIMIT` | 사이트 전체의 하루 AI 호출 수. `0`이면 끈다 | 60 |
 | `AI_DAILY_LIMIT_PER_VISITOR` | 방문자(IP)별 하루 AI 호출 수 | 10 |
-| `CREATIVE_GIT_LIVE_WORKFLOW` | AI 모드가 쓸 `workflows/` 파일 | `baseline-v1` |
+| `CREATIVE_GIT_LIVE_WORKFLOW` | AI 모드가 쓸 `workflows/` 파일 | `baseline-v2` |
 
 키는 서버만 읽는다. 이름을 `VITE_`로 시작하게 바꾸면 브라우저에 노출되므로 바꾸지 않는다.
 

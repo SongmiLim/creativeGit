@@ -18,6 +18,7 @@ export type MergeRequest = {
   base: Base;
   images: InputImage[]; // the base first (A, B or B, A), then the candidate if this continues from one
   feedback: string[]; // oldest first
+  criteria: string[]; // rules that always apply, common ones first. Prompt sets without criteria.md leave them out
   sequence: number; // how many images this session has generated so far
 };
 export type GeneratedImage = {
@@ -65,7 +66,7 @@ export function checkAdapters(adapters: Adapters, config: MergeConfig): void {
   for (const step of ["planner", "generator", "evaluator"] as const) pick(adapters, config, step);
 }
 
-function promptFor({ prompts, workflow }: MergeConfig, { intent, base, images, feedback }: MergeRequest, plan: Plan | null): string {
+function promptFor({ prompts, workflow }: MergeConfig, { intent, base, images, feedback, criteria }: MergeRequest, plan: Plan | null): string {
   const continues = images.some((image) => image.role === "candidate");
   // Older prompts call image 0 "A" and image 2 "the candidate", which would be wrong here.
   if (!prompts.edit && workflow.generator.adapter !== "mock" && (base !== "A" || (feedback.length && !continues))) {
@@ -76,6 +77,7 @@ function promptFor({ prompts, workflow }: MergeConfig, { intent, base, images, f
   return renderTemplate(template, {
     ...names, intent, plan: plan ? JSON.stringify(plan) : "",
     base: renderTemplate((base === "mix" ? prompts.mix : prompts.edit) ?? "", names),
+    criteria: criteria.length ? renderTemplate(prompts.criteria ?? "", { criteria: criteria.map((text) => `- ${text}`).join("\n") }) : "",
     feedback: continues ? feedback.join("\n") : feedback.map((text) => (prompts.edit ? `- ${text}` : text)).join("\n"),
   });
 }

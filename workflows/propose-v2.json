@@ -1,0 +1,9 @@
+{
+  "version": "propose-v2",
+  "description": "Groups the feedback of everyone on the site and proposes common criteria, each with the sentence to send to the image model. The site owner decides on every one.",
+  "proposer": {
+    "adapter": "cloudflare",
+    "parameters": { "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast", "maxTokens": 1500, "temperature": 0.2 }
+  },
+  "prompt": "propose-v2"
+}

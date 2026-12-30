@@ -1,5 +1,5 @@
 // The one object the screens use. Projects live on the server; generate() runs the AI steps from this tab.
-import type { Criterion, Decision, Judgment, Mode, ProjectList, RepoState, RubricState, Session, Verdict } from "./types";
+import type { CriteriaState, Criterion, Decision, Judgment, ManageState, ProjectList, RepoState, Session, Verdict } from "./types";
 import { decodeInBrowser, prepareAsset } from "./store/assets";
 import { call, nickname, uploadAsset } from "./store/client";
 import { engineClient } from "./store/engineClient";
@@ -62,11 +62,14 @@ export const api = {
   judge: (sessionId: string, attemptId: string, criterionId: string, judgment: Judgment | null): Promise<Session> => call("judge", { sessionId, attemptId, criterionId, judgment }),
   check: (sessionId: string, attemptId: string, criterionId: string, verdict: Verdict | null): Promise<Session> => call("check", { sessionId, attemptId, criterionId, verdict }),
 
-  rubric: (projectId: string): Promise<RubricState> => call("rubric", { projectId }),
-  saveRubric: (projectId: string, basedOn: number, criteria: (Omit<Criterion, "id"> & { id?: string })[], note: string): Promise<RubricState> =>
-    call("saveRubric", { projectId, basedOn, criteria, note, author: nickname.get() }),
-  propose: (projectId: string, mode: Mode, state: RubricState) => propose(projectId, mode, state),
-  decideProposal: (projectId: string, proposalId: string, decisions: Decision[]): Promise<RubricState> => call("decideProposal", { projectId, proposalId, decisions, author: nickname.get() }),
+  criteria: (): Promise<CriteriaState> => call("criteria"),
+  addPersonal: (text: string, feedbackId?: string): Promise<CriteriaState> => call("addPersonal", { text, feedbackId, author: nickname.get() }),
+  removePersonal: (id: string): Promise<CriteriaState> => call("removePersonal", { id }),
+  // Only for the site owner:
+  manage: (): Promise<ManageState> => call("manage"),
+  saveCommon: (basedOn: number, criteria: (Omit<Criterion, "id"> & { id?: string })[], note: string): Promise<ManageState> => call("saveCommon", { basedOn, criteria, note, author: nickname.get() }),
+  propose,
+  decideProposal: (proposalId: string, decisions: Decision[]): Promise<ManageState> => call("decideProposal", { proposalId, decisions, author: nickname.get() }),
 
   approve: (sessionId: string, attemptId: string, message: string, newBranch: string | null): Promise<Session> =>
     call("approve", { sessionId, attemptId, message, author: nickname.get(), newBranch }),
@@ -79,6 +82,17 @@ function download(name: string, text: string, type: string) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
 }
+/** Everyone's feedback as a table that Excel opens. */
+export async function exportFeedback() {
+  const { feedback } = await api.manage();
+  const cell = (value: unknown) => {
+    const text = String(value ?? "");
+    return `"${(/^[=+\-@\t\r]/.test(text) ? `'${text}` : text).replaceAll('"', '""')}"`; // a leading ' stops Excel from running it as a formula
+  };
+  const rows = feedback.map((f) => [f.createdAt, f.author, f.person, f.text, f.kept ? "예" : "", f.request, f.source?.projectName, f.source?.attemptNumber, f.failed.join(", ")]);
+  const head = ["날짜", "닉네임", "사람 번호", "피드백", "앞으로도 반영", "요청문", "프로젝트", "결과 번호", "고쳐야 함"];
+  download("creative-git-feedback.csv", "\uFEFF" + [head, ...rows].map((row) => row.map(cell).join(",")).join("\r\n"), "text/csv");
+}
 const json = (value: unknown) => JSON.stringify(value, null, 2);
 
 export async function exportSession(id: string, format: "json" | "md") {
@@ -90,6 +104,6 @@ export async function exportSession(id: string, format: "json" | "md") {
 
 export async function exportProject(id: string) {
   const state = await api.project(id, true); // the log keeps archived work
-  const [rubric, ...sessions] = await Promise.all([api.rubric(id), ...state.sessions.map((s) => api.session(s.id))] as const);
+  const [rubric, ...sessions] = await Promise.all([call("projectHistory", { projectId: id }), ...state.sessions.map((s) => api.session(s.id))] as const);
   download(`creative-git-project-${id.slice(0, 7)}.json`, json({ ...state, sessions, rubric }), "application/json");
 }

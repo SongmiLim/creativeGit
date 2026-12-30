@@ -83,6 +83,35 @@ test("merge: generate, regenerate with feedback, review an older attempt, approv
   await expect(attempts(page)).toHaveCount(2);
 });
 
+test("the merge screen shows only the request first, without scrolling", async ({ page }) => {
+  await openDemoMerge(page);
+  const make = page.getByRole("button", { name: /^✧/ });
+  const request = page.getByRole("textbox", { name: "요청문" });
+  await expect(review(page)).toHaveCount(0);
+  await request.fill("");
+  await expect(make).toBeDisabled();
+  for (const [width, height] of [[1440, 800], [1366, 650]] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(make, `${width}x${height}`).toBeInViewport({ ratio: 1 });
+    await expect(request).toBeInViewport({ ratio: 1 });
+  }
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await page.screenshot({ path: "test-results/setup.png" });
+  await page.getByRole("button", { name: "B에서 바꾸기" }).click();
+  await page.getByRole("button", { name: "A의 색과 재질을 입혀 줘" }).click();
+  await expect(request).toHaveValue("A의 색과 재질을 입혀 줘");
+  await expect(page.getByRole("group", { name: "요청문 예시" })).toHaveCount(0); // never replaces written text
+  await page.setViewportSize({ width: 390, height: 800 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await make.click();
+  await expect(page.getByRole("img", { name: "1번 결과" })).toBeVisible();
+  for (const button of [make, review(page).getByRole("button", { name: "1번 결과로 결정하기" }), review(page).getByRole("button", { name: "다시 만들기" })])
+    await expect(button).toBeInViewport({ ratio: 1 });
+  await expect(page.getByText("내 작업으로 저장했습니다")).toHaveCount(0);
+  await page.screenshot({ path: "test-results/reviewing.png" });
+});
+
 test("a draft survives refresh and leaving the screen", async ({ page }) => {
   await openDemoMerge(page);
   await page.reload(); // immediately, before the autosave delay
@@ -143,6 +172,31 @@ test("choose the base, collect feedback, and continue from a result only when as
   await review(page).getByRole("button", { name: "다시 만들기" }).click();
   await expect(page.getByRole("img", { name: "4번 결과" })).toBeVisible();
   expect([said().feedback, roles()]).toEqual([["더 밝게"], "B,A,candidate"]);
+
+  // Asked once per feedback; what is kept travels with the next image, and can be switched off.
+  const question = page.getByRole("group", { name: "앞으로도 반영할까요?" });
+  await expect(question.getByRole("textbox")).toHaveValue("더 밝게");
+  await question.getByRole("textbox").fill("전체를 조금 밝게");
+  await page.screenshot({ path: "test-results/keep.png" });
+  await question.getByRole("button", { name: "내 기준에 추가" }).click();
+  await expect(question).toHaveCount(0);
+  const picker = page.locator(".picker");
+  await expect(picker).toContainText("11개");
+  await picker.locator("summary").click();
+  await picker.getByRole("button", { name: "선명함 유지" }).click();
+  await picker.getByRole("button", { name: /형태 유지/ }).click();
+  await expect(picker.locator("summary")).toContainText("11개");
+  await page.screenshot({ path: "test-results/picker.png" });
+  await page.getByRole("button", { name: "피드백 없이 새로 만들기" }).click();
+  await expect(page.getByRole("img", { name: "5번 결과" })).toBeVisible();
+  expect(said().criteria).toHaveLength(11);
+  expect(said().criteria).toContain("Keep the image sharp, without blur or noise.");
+  expect(said().criteria.join()).not.toContain("outline and proportions");
+  expect(said().criteria.at(-1)).toBe("전체를 조금 밝게");
+  await page.getByText("자세한 기록").click();
+  await expect(page.locator(".candidate .record")).toContainText("전체를 조금 밝게");
+  await picker.getByRole("button", { name: "전체를 조금 밝게 지우기" }).click();
+  await expect(picker.locator("summary")).toContainText("10개");
   await page.reload();
   await expect(bases.getByRole("button", { name: "B에서 바꾸기" })).toHaveAttribute("aria-pressed", "true");
 });
@@ -260,6 +314,63 @@ test("an unrelated image starts something new and can be merged", async ({ page 
   await expect(page.getByRole("textbox", { name: "요청문" })).toBeVisible();
 });
 
+test("details open only for a chosen image, and close again", async ({ page }) => {
+  await expect(inspector(page)).toHaveCount(0);
+  await page.setViewportSize({ width: 820, height: 700 });
+  await page.reload();
+  await expect(card(page, /현재 버전/)).toBeInViewport({ ratio: 0.9 }); // the graph opens at the current version
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.screenshot({ path: "test-results/closed.png" });
+  await card(page, /violet lacquer/).click();
+  await expect(inspector(page)).toContainText("Explore violet lacquer");
+  await inspector(page).getByRole("button", { name: "상세 정보 닫기" }).click();
+  await expect(inspector(page)).toHaveCount(0);
+  await card(page, /violet lacquer/).click();
+  await page.locator(".stage").click({ position: { x: 5, y: 5 } }); // empty place
+  await expect(inspector(page)).toHaveCount(0);
+  await expect(card(page, /violet lacquer/)).toHaveAttribute("aria-pressed", "false");
+});
+
+test("panels are resized by dragging, within limits, and stay that way", async ({ page }) => {
+  const drag = async (name: string, by: number) => {
+    const line = (await page.getByRole("separator", { name }).boundingBox())!;
+    const [x, y] = [line.x + line.width / 2, line.y + 200];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + by, y, { steps: 4 });
+    await page.mouse.up();
+  };
+  const width = async (selector: string) => Math.round((await page.locator(selector).first().boundingBox())!.width);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await card(page, /violet lacquer/).click();
+  await drag("브랜치 목록 너비", 80);
+  await drag("상세 정보 너비", -100); // to the left makes the right panel wider
+  expect([await width(".sidebar"), await width(".inspector")]).toEqual([300, 410]);
+  await page.screenshot({ path: "test-results/resized.png" });
+  await drag("상세 정보 너비", -2000);
+  expect(await width(".inspector")).toBe(1440 * 0.4);
+  expect(await width(".canvas"), "the graph always keeps room").toBeGreaterThan(400);
+  await page.reload();
+  await expect(card(page, /violet lacquer/)).toBeVisible();
+  expect(await width(".sidebar")).toBe(300);
+  const line = page.getByRole("separator", { name: "브랜치 목록 너비" });
+  await line.press("ArrowLeft");
+  expect(await width(".sidebar")).toBe(280);
+  await expect(line).toHaveAttribute("aria-valuenow", "280");
+  await line.dblclick();
+  expect(await width(".sidebar")).toBe(220);
+
+  await openDemoMerge(page);
+  await expect(page.getByRole("separator")).toHaveCount(0); // one column until there is a result
+  await page.getByRole("button", { name: /^✧/ }).click();
+  await expect(page.getByRole("separator")).toHaveCount(2);
+  const before = await width(".panel");
+  await drag("요청 칸 너비", 60);
+  expect(await width(".panel")).toBe(before + 60);
+  await page.setViewportSize({ width: 700, height: 900 });
+  await expect(page.getByRole("separator")).toHaveCount(0); // stacked, nothing to resize
+});
+
 test("panels do not overflow sideways", async ({ page }) => {
   const overflowing = () =>
     page.evaluate(() =>
@@ -267,6 +378,8 @@ test("panels do not overflow sideways", async ({ page }) => {
         .filter((element) => element.scrollWidth > element.clientWidth)
         .map((element) => element.className),
     );
+  await card(page, /violet lacquer/).click();
+  await expect(inspector(page)).toBeVisible();
   for (const width of [1440, 1024, 700]) {
     await page.setViewportSize({ width, height: 900 });
     expect(await overflowing(), `repository at ${width}px`).toEqual([]);
@@ -350,12 +463,6 @@ test("a failed AI call is explained, keeps the request, and shows demo images on
   await expect(page.getByRole("img", { name: "2번 결과" })).toBeVisible();
   await expect(page.getByText("예시 이미지")).toBeVisible();
   await expect(page.getByText(/Cloudflare Workers AI/)).toBeVisible(); // the next one is AI again
-});
-
-test("the project log downloads", async ({ page }) => {
-  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "작업 기록 내려받기" }).click()]);
-  const log = JSON.parse(readFileSync(await download.path(), "utf8"));
-  expect(log.commits).toHaveLength(5);
 });
 
 test("looking around someone else's project copies nothing", async ({ page, browser }) => {

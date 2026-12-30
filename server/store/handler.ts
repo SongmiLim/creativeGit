@@ -64,14 +64,15 @@ function outcome(raw: Record<string, unknown>): Outcome {
 }
 
 const isText = (v: unknown) => typeof v === "string" && v.length <= 2000 && !v.includes("\0");
-const isDraft = (v: any) => isObject(v) && isText(v.label) && isText(v.definition) && (v.requirement === "hard" || v.requirement === "soft");
+const isDraft = (v: any) => isObject(v) && isText(v.label) && isText(v.definition) && (v.prompt === undefined || isText(v.prompt)) && (v.requirement === "hard" || v.requirement === "soft");
 /** A list whose entries all pass. The entries are rebuilt, so unknown fields are never stored. */
 function listOf<T>(value: unknown, max: number, valid: (v: any) => boolean, build: (v: any) => T): T[] {
   if (!Array.isArray(value) || value.length > max || !value.every(valid)) throw badRequest("The list is not valid.");
   return value.map(build);
 }
 const ids = (value: unknown) => listOf(value, 500, isId, (v) => v as string);
-const wording = ({ label, definition, requirement }: any) => ({ label, definition, requirement });
+const wording = ({ label, definition, requirement, prompt = "" }: any) => ({ label, definition, requirement, prompt });
+const drafts = (value: unknown) => listOf(value, 50, (v) => isDraft(v) && (v.id === undefined || isText(v.id)), (v): CriterionDraft => ({ id: v.id, ...wording(v), startsOff: v.startsOff === true }));
 
 function proposal(raw: Record<string, unknown>): NewProposal {
   const a = new Args(raw);
@@ -102,13 +103,14 @@ function localProject(raw: any): LocalProject {
 
 type Options = { db: Database; images: ImageStore; ownerKey?: string; dailyProjects?: number; starter?: Criterion[] };
 
-export function createStore({ db, images, ownerKey, dailyProjects = 30, starter = readRubric(process.cwd(), "starter-v1").criteria }: Options) {
+export function createStore({ db, images, ownerKey, dailyProjects = 30, starter = readRubric(process.cwd(), "default-v1").criteria }: Options) {
   const repo = new Repository(db, images.publicBase);
   const merges = new Merges(db, starter);
   const rubrics = new Rubrics(db, starter);
   const assets = new Assets(db, images);
   const copies = new Copies(db, images, repo, assets);
   const created = new MemoryLimiter(dailyProjects * 20, dailyProjects);
+  const added = new MemoryLimiter(1000, 60); // personal criteria
   const owner = ownerKey && KEY.test(ownerKey) ? sha256(ownerKey) : null;
 
   const visitor = (request: Request): Visitor => {
@@ -118,7 +120,7 @@ export function createStore({ db, images, ownerKey, dailyProjects = 30, starter 
     return { keyHash: hash.toString("hex"), isOwner: owner !== null && timingSafeEqual(hash, owner) };
   };
 
-  type Call = (who: Visitor, a: Args) => Promise<unknown>;
+  type Call = (who: Visitor, a: Args, request: Request) => Promise<unknown>;
   const calls: Record<string, Call> = {
     projects: (who) => repo.projects(who),
     project: (who, a) => repo.state(who, a.id("projectId"), a.maybe("everything", a.flag)),
@@ -155,6 +157,7 @@ export function createStore({ db, images, ownerKey, dailyProjects = 30, starter 
     begin: (who, a) => merges.begin(who, a.id("sessionId"), {
       attemptId: a.id("attemptId"), mode: a.one("mode", ["initial", "regenerate", "revise"]), sourceAttemptId: a.maybe("sourceAttemptId", a.id),
       base: a.maybe("base", (n) => a.one(n, ["A", "B", "mix"])), continueFrom: a.maybe("continueFrom", a.flag),
+      criteria: a.has("criteria") ? listOf(a.any("criteria"), 100, (v) => typeof v === "string" && v.length <= 60, (v) => v as string) : undefined,
       feedback: a.maybe("feedback", a.text), feedbackType: a.maybe("feedbackType", (n) => a.one(n, ["correction", "preference", "new_requirement"])), author: a.maybe("author", a.text),
     }),
     record: (who, a) => merges.record(who, a.id("sessionId"), a.id("attemptId"), outcome(a.object("outcome")), a.maybe("finalStatus", (n) => a.one(n, ["succeeded", "failed"]))),
@@ -165,10 +168,17 @@ export function createStore({ db, images, ownerKey, dailyProjects = 30, starter 
     judge: (who, a) => merges.judge(who, a.id("sessionId"), a.id("attemptId"), a.text("criterionId", 200), a.maybe("judgment", (n) => a.one<Judgment>(n, ["agree", "disagree", "unsure"])) ?? null),
     check: (who, a) => merges.check(who, a.id("sessionId"), a.id("attemptId"), a.text("criterionId", 200), a.maybe("verdict", (n) => a.one<Verdict>(n, ["pass", "needs_revision", "uncertain"])) ?? null),
 
-    rubric: (who, a) => rubrics.state(who, a.id("projectId")),
-    saveRubric: (who, a) => rubrics.save(who, a.id("projectId"), a.size("basedOn"), listOf(a.any("criteria"), 50, (v) => isDraft(v) && (v.id === undefined || isText(v.id)), (v): CriterionDraft => ({ id: v.id, ...wording(v) })), a.text("note", 500), a.text("author")),
-    addProposal: (who, a) => rubrics.addProposal(who, a.id("projectId"), proposal(a.object("proposal"))),
-    decideProposal: (who, a) => rubrics.decide(who, a.id("projectId"), a.id("proposalId"), listOf(a.any("decisions"), 10, (v) => isDraft(v) && isText(v.reason) && typeof v.accepted === "boolean", (v): Decision => ({ accepted: v.accepted, ...wording(v), reason: v.reason })), a.text("author")),
+    criteria: (who) => rubrics.criteria(who),
+    addPersonal: (who, a, request) => {
+      if (!who.isOwner && added.take(request.headers.get("x-real-ip") ?? "local")) throw new ServerError(429, "daily_limit", "오늘 더할 수 있는 기준 수를 모두 썼습니다. 내일 다시 시도해 주세요.");
+      return rubrics.addPersonal(who, a.text("text"), a.text("author"), a.maybe("feedbackId", a.id) ?? null);
+    },
+    removePersonal: (who, a) => rubrics.removePersonal(who, a.id("id")),
+    manage: async (who) => rubrics.manage(who),
+    saveCommon: (who, a) => rubrics.save(who, a.size("basedOn"), drafts(a.any("criteria")), a.text("note", 500), a.text("author")),
+    addProposal: (who, a) => rubrics.addProposal(who, proposal(a.object("proposal"))),
+    projectHistory: (who, a) => rubrics.projectHistory(who, a.id("projectId")),
+    decideProposal: (who, a) => rubrics.decide(who, a.id("proposalId"), listOf(a.any("decisions"), 10, (v) => isDraft(v) && isText(v.reason) && typeof v.accepted === "boolean", (v): Decision => ({ accepted: v.accepted, ...wording(v), reason: v.reason })), a.text("author")),
 
     approve: (who, a) => merges.approve(who, a.id("sessionId"), a.id("attemptId"), a.text("message"), a.text("author"), a.maybe("newBranch", a.text) ?? null),
   };
@@ -188,7 +198,7 @@ export function createStore({ db, images, ownerKey, dailyProjects = 30, starter 
     if (CREATES.has(body.call) && !who.isOwner && created.take(request.headers.get("x-real-ip") ?? "local")) {
       throw new ServerError(429, "daily_limit", "오늘 만들 수 있는 프로젝트 수를 모두 썼습니다. 한국 시간 오전 9시에 초기화됩니다.");
     }
-    return calls[body.call]!(who, new Args(body.args));
+    return calls[body.call]!(who, new Args(body.args), request);
   });
   return { handle, repo, merges, rubrics, assets, copies };
 }

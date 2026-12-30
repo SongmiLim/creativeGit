@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Base } from "../../server/config";
 import { DEMO_PAIR } from "../../server/demoPair";
-import { api, exportSession, type GenerateRequest } from "../api";
+import { api, type GenerateRequest } from "../api";
 import { ConfirmDialog } from "../components/dialogs";
+import { Resizer } from "../components/Resizer";
 import { AssetImage, Lightbox, Thumb } from "../components/ui";
-import type { AppStatus, Attempt, Mode, RepoState, RubricState, Session } from "../types";
+import type { AppStatus, Attempt, Mode, CriteriaState, RepoState, Session, UsedCriterion } from "../types";
 import { fileProblem, formatDate, IMAGE_TYPES, SESSION_LABEL, short } from "../util";
 import { ApproveDialog } from "./ApproveDialog";
+import { asked, switchedOn, switches } from "../store/criteria";
 import { Checklist } from "./Checklist";
+import { CriteriaPicker, KeepQuestion } from "./CriteriaPicker";
 import { ReviewPanel } from "./ReviewPanel";
 import { useDraft } from "./useDraft";
 
@@ -53,13 +56,36 @@ const BASES: { value: Base; label: string; hint: string }[] = [
   { value: "B", label: "B에서 바꾸기", hint: "B를 그대로 두고 요청한 것만 바꿉니다." },
   { value: "mix", label: "둘을 섞기", hint: "두 이미지의 특징을 섞어 새로 만듭니다." },
 ];
+const EXAMPLES: Record<Base, string[]> = {
+  A: ["B의 색과 재질을 입혀 줘", "B에 있는 물건을 넣어 줘", "B의 배경으로 바꿔 줘"],
+  B: ["A의 색과 재질을 입혀 줘", "A에 있는 물건을 넣어 줘", "A의 배경으로 바꿔 줘"],
+  mix: ["A의 형태와 B의 색을 섞어 줘", "B의 형태와 A의 색을 섞어 줘"],
+};
 const baseOf = (a: Attempt | undefined) => (a?.parameters?.base as Base | undefined) ?? "A";
 
 function Workspace({ session, setSession, repo, status, onBack, onManageRubric, say, onError }: Props & { session: Session; setSession: (s: Session) => void }) {
   const [viewId, setViewId] = useState(session.selectedAttemptId);
   const [compare, setCompare] = useState<"none" | "A" | "B">("none");
-  const [rubric, setRubric] = useState<RubricState | null>(null);
-  useEffect(() => void api.rubric(session.projectId).then(setRubric, onError), [session.projectId, session.attempts.length, onError]);
+  const [criteria, setCriteria] = useState<CriteriaState | null>(null);
+  useEffect(() => void api.criteria().then(setCriteria, (error) => {
+    onError(error);
+    setCriteria({ common: [], personal: [], isOwner: false }); // the error is shown; making images still works, without criteria
+  }), [onError]);
+  const [chosen, setChosen] = useState(switches.load);
+  const choose = (next: typeof chosen) => {
+    switches.save(next);
+    setChosen(next);
+  };
+  const keep = async (text: string, feedbackId?: string) => {
+    try {
+      setCriteria(await api.addPersonal(text, feedbackId));
+      if (feedbackId) asked.add(feedbackId);
+      say("내 기준에 추가했습니다. 다음에 만들 때부터 함께 보냅니다.");
+    } catch (error) {
+      onError(error);
+    }
+  };
+  const [, refreshAsked] = useState(0);
   const [base, setBase] = useState<Base>(() => baseOf(session.attempts.findLast((a) => a.mode !== "import")));
   const [pending, setPending] = useState(false);
   const [modal, setModal] = useState<"approve" | "discard" | null>(null);
@@ -72,8 +98,10 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
 
   const canEdit = repo.project.mine;
   const readOnly = !canEdit || session.status === "approved" || session.status === "cancelled";
+  const setup = !readOnly && session.attempts.length === 0; // nothing to review yet: only the request, in the middle
   const running = session.status === "running";
   const busy = pending || running;
+  const ready = engine !== null && criteria !== null;
   const view = session.attempts.find((a) => a.id === viewId) ?? null;
   const accepted = session.status === "approved" ? session.selectedAttemptId : null;
 
@@ -127,11 +155,15 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
     act(async () => {
       if (!use) throw new Error("AI를 쓸 수 있는지 확인하는 중입니다. 잠시 후 다시 시도해 주세요.");
       if (request.mode !== "regenerate") await intent.flush();
-      return api.generate(session.id, { ...request, base, engine: use });
+      return api.generate(session.id, { ...request, base, criteria: criteria ? switchedOn(criteria, chosen, base) : [], engine: use });
     }, true);
   const repeat = (source: Attempt) => start({ mode: "regenerate", sourceAttemptId: source.id });
-  // Repeating uses the recorded request and base, so changed ones have to start over from A and B.
-  const requestChanged = (a: Attempt) => intent.value.trim() !== "" && (intent.value.trim() !== a.userIntent.trim() || base !== baseOf(a));
+  // Repeating uses the recorded request, base and criteria, so changed ones have to start over from A and B.
+  const criteriaChanged = (a: Attempt) => {
+    const used = a.parameters?.criteria as UsedCriterion[] | undefined; // missing on attempts from before criteria were sent
+    return Boolean(used && criteria) && used!.map((c) => c.id).sort().join() !== switchedOn(criteria!, chosen, baseOf(a)).sort().join();
+  };
+  const requestChanged = (a: Attempt) => intent.value.trim() !== "" && (intent.value.trim() !== a.userIntent.trim() || base !== baseOf(a) || criteriaChanged(a));
   const earlierFeedback = session.attempts.flatMap((a) => a.feedback).filter((f) => f.type !== "judgment" && f.type !== "check").length;
   const importFile = (file: File | undefined) => {
     if (!file) return;
@@ -142,6 +174,9 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
       return api.importCandidate(session, file);
     }, true);
   };
+  // Asked once per feedback, under the result that was made from it.
+  const newest = view?.mode === "revise" && view.status === "succeeded" ? session.attempts.flatMap((a) => a.feedback).find((f) => f.id === view.usedFeedbackIds.at(-1)) : undefined;
+  const question = !readOnly && newest && criteria && !asked.has(newest.id) && !criteria.personal.some((p) => p.feedbackId === newest.id) ? newest : null;
   const numberOf = useCallback((id: string) => session.attempts.find((a) => a.id === id)?.number, [session.attempts]);
   const compared = compare === "A" ? session.base : compare === "B" ? session.incoming : null;
 
@@ -149,9 +184,9 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
     <div className="source">
       <div className="row">
         <span className={`tag ${role === "A" ? "green" : "violet"}`}>{role}</span>
-        <b className="ellipsis">{commit.message}</b>
+        <b className="ellipsis" data-tip={`${commit.message} (${short(commit.id)})`}>{commit.message}</b>
         <span className="spacer" />
-        <span className="mono muted">{short(commit.id)}</span>
+        {base === role && <span className="tag">바탕</span>}
       </div>
       <button className="image-button" aria-label={`${role} 크게 보기`} onClick={() => setZoomed({ assetId: commit.assetId, title: `${role} · ${commit.message}` })}>
         <Thumb assetId={commit.assetId} alt={`${role}: ${commit.message}`} className="preview" />
@@ -160,43 +195,54 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
   );
 
   return (
-    <main className="merge">
+    <main className={`merge ${setup ? "setup" : ""}`}>
       <div className="merge-head">
         <button className="ghost" onClick={() => onBack(session.mergedCommitId ?? undefined)}>← 버전 그래프</button>
         <h1>이미지 합치기</h1>
         <span className={`tag ${STATUS_TAG[session.status]}`}>{SESSION_LABEL[session.status]}</span>
         <span className="spacer" />
         <span className="hint">{readOnly ? "지난 기록 (보기만 가능)" : "자동으로 저장됩니다"}</span>
-        <button className="small ghost" onClick={() => exportSession(session.id, "md")}>↓ Markdown</button>
-        <button className="small ghost" onClick={() => exportSession(session.id, "json")}>↓ JSON</button>
-        {!readOnly && <button className="small ghost" disabled={busy} onClick={() => setModal("discard")}>그만두기</button>}
+                {!readOnly && <button className="small ghost" disabled={busy} data-tip="버전을 만들지 않고 끝냅니다. 기록은 남습니다" onClick={() => setModal("discard")}>그만두기</button>}
       </div>
 
       <section className="panel" aria-label="합칠 이미지와 요청문">
-        {source("A", session.base)}
-        {source("B", session.incoming)}
+        <div className="sources">
+          {source("A", session.base)}
+          {source("B", session.incoming)}
+        </div>
         {!readOnly && (
           <div role="group" aria-labelledby="base-title" className="bases">
             <b id="base-title">무엇을 바탕으로 할까요?</b>
             <div className="segmented">
-              {BASES.map(({ value, label }) => <button key={value} className="small" aria-pressed={base === value} disabled={busy} onClick={() => setBase(value)}>{label}</button>)}
+              {BASES.map(({ value, label, hint }) => <button key={value} data-tip={hint} className="small" aria-pressed={base === value} disabled={busy} onClick={() => setBase(value)}>{label}</button>)}
             </div>
             <p className="hint">{BASES.find((b) => b.value === base)!.hint}</p>
           </div>
         )}
         <label>
-          요청문
+          {setup ? "어떻게 합칠까요? (요청문)" : "요청문"}
           <textarea
-            rows={4}
+            rows={setup ? 2 : 4}
             value={intent.value}
             maxLength={4000}
             disabled={readOnly}
-            placeholder="예: A의 실루엣과 비례는 유지하고 B의 색상과 재질을 적용해 줘."
+            placeholder="무엇을 지키고 무엇을 바꿀지 적어 주세요."
             onChange={(event) => intent.change(event.target.value)}
           />
         </label>
         {!readOnly && (
           <>
+            {setup && !intent.value.trim() && (
+              <div className="examples" role="group" aria-label="요청문 예시">
+                <span className="hint">예시로 시작하기</span>
+                {EXAMPLES[base].map((text) => <button key={text} className="small" onClick={() => intent.change(text)}>{text}</button>)}
+              </div>
+            )}
+            {criteria && (
+              <CriteriaPicker state={criteria} chosen={chosen} base={base} disabled={busy} onChoose={choose} onAdd={keep}
+                onRemove={(id) => api.removePersonal(id).then(setCriteria, onError)} />
+            )}
+            <button className={setup ? "primary make" : ""} data-tip={setup ? undefined : "지금까지의 피드백은 빼고, 요청문과 켜 둔 기준만으로 만듭니다"} disabled={busy || !ready || !intent.value.trim()} onClick={() => start({ mode: "initial" })}>✧ {setup ? "만들기" : "피드백 없이 새로 만들기"}</button>
             {engine === "mock" ? (
               <p className="note warn" lang="ko">
                 <b>데모 모드</b><br />
@@ -211,8 +257,7 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
                   : "AI를 쓸 수 있는지 확인하는 중입니다…"}
               </p>
             )}
-            <button className="primary" disabled={busy || !engine || !intent.value.trim()} onClick={() => start({ mode: "initial" })}>✧ {session.attempts.length > 0 ? "피드백 없이 새로 만들기" : "만들기"}</button>
-            <button disabled={busy} onClick={() => fileInput.current?.click()}>＋ 다른 이미지 가져오기</button>
+            <button className={setup ? "small ghost" : ""} disabled={busy} data-tip="다른 도구로 만든 결과를 여기서 비교하고 고를 수 있습니다" onClick={() => fileInput.current?.click()}>＋ 다른 이미지 가져오기</button>
             <input
               ref={fileInput}
               type="file"
@@ -227,6 +272,8 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
         )}
       </section>
 
+      {!setup && <>
+      <Resizer panel="source" side="left" label="요청 칸 너비" />
       <section className="candidate" aria-label="결과">
         <div className="row">
           <h2>{view ? `${view.number}번 결과` : "결과"}</h2>
@@ -265,7 +312,7 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
               <div>
                 <b>{view.status === "failed" ? "만들지 못했습니다" : "취소했습니다"}</b>
                 <p>{view.error ?? "중간에 멈춘 시도입니다."}</p>
-                {!readOnly && <button disabled={busy || !engine} onClick={() => repeat(view)}>↻ 다시 시도</button>}
+                {!readOnly && <button disabled={busy || !ready} onClick={() => repeat(view)}>↻ 다시 시도</button>}
                 {!readOnly && view.status === "failed" && engine === "live" && isDemoPair && (
                   <div className="demo-offer" lang="ko">
                     <button disabled={busy} onClick={() => start({ mode: "regenerate", sourceAttemptId: view.id }, "mock")}>데모 이미지로 체험하기</button>
@@ -290,6 +337,12 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
             </>
           )}
         </div>
+        {question && (
+          <KeepQuestion key={question.id} text={question.text} onKeep={(text) => keep(text, question.id)} onSkip={() => {
+            asked.add(question.id);
+            refreshAsked((n) => n + 1);
+          }} />
+        )}
         {session.attempts.length > 0 && (
           <div className="attempts" role="group" aria-label="시도 목록">
             {session.attempts.map((a) => (
@@ -303,19 +356,20 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
         {view && <AttemptRecord attempt={view} numberOf={numberOf} session={session} />}
       </section>
 
+      <Resizer panel="review" side="right" label="검토 칸 너비" />
       <section className="panel" aria-label="검토">
         <h2>검토</h2>
         {view?.status === "succeeded" ? (
           <ReviewPanel
             key={view.id}
             attempt={view}
-            checklist={rubric && (
-              <Checklist attempt={view} rubric={rubric} readOnly={readOnly} busy={busy} onManage={onManageRubric}
+            checklist={criteria?.isOwner && (
+              <Checklist attempt={view} criteria={criteria} readOnly={readOnly} busy={busy} onManage={onManageRubric}
                 onCheck={(criterionId, verdict) => act(() => api.check(session.id, view.id, criterionId, verdict))} />
             )}
             readOnly={readOnly}
             busy={busy}
-            canGenerate={engine !== null}
+            canGenerate={ready}
             onError={onError}
             saveNote={(note) => api.saveNote(session.id, view.id, note)}
             onJudge={(criterionId, judgment) => act(() => api.judge(session.id, view.id, criterionId, judgment))}
@@ -328,9 +382,10 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
             onApprove={() => setModal("approve")}
           />
         ) : (
-          <p className="hint">결과가 나오면 여기서 평가를 보고 피드백을 적을 수 있습니다.</p>
+          <p className="hint">결과가 나오면 여기서 결정하거나 고칠 점을 적을 수 있습니다.</p>
         )}
       </section>
+      </>}
 
       {zoomed && <Lightbox {...zoomed} onClose={() => setZoomed(null)} />}
       {modal === "approve" && view && (
@@ -366,6 +421,7 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
 
 function AttemptRecord({ attempt: a, numberOf, session }: { attempt: Attempt; numberOf: (id: string) => number | undefined; session: Session }) {
   const used = session.attempts.flatMap((x) => x.feedback).filter((f) => a.usedFeedbackIds.includes(f.id));
+  const criteria = (a.parameters?.criteria ?? []) as UsedCriterion[];
   return (
     <details className="record">
       <summary>자세한 기록</summary>
@@ -374,6 +430,7 @@ function AttemptRecord({ attempt: a, numberOf, session }: { attempt: Attempt; nu
         <dd>{a.userIntent || "—"}</dd>
         {a.mode !== "import" && <><dt>바탕</dt><dd>{a.parentAttemptId ? `${numberOf(a.parentAttemptId)}번 결과에서 이어서` : BASES.find((b) => b.value === baseOf(a))!.label}</dd></>}
         {a.repeatedAttemptId && <><dt>반복</dt><dd>{numberOf(a.repeatedAttemptId)}번과 같은 조건</dd></>}
+        {criteria.length > 0 && <><dt>기준 {criteria.length}개</dt><dd>{criteria.map((c) => c.label).join(", ")}</dd></>}
         {used.length > 0 && <><dt>피드백</dt><dd>{used.map((f) => f.text).join("\n")}</dd></>}
         {a.actualPrompt && <><dt>보낸 지시문</dt><dd className="pre">{a.actualPrompt}</dd></>}
         {a.plan != null && <><dt>계획</dt><dd className="pre mono">{JSON.stringify(a.plan, null, 2)}</dd></>}

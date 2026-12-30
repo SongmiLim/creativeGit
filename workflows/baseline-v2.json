@@ -1,0 +1,14 @@
+{
+  "version": "baseline-v2",
+  "description": "Like baseline-v1, plus the common and personal criteria the person has switched on, added to every prompt. The better but about 13 times more expensive model comes first, a few times a day for the whole site; then the usual one.",
+  "inputMaxSide": 496,
+  "planner": null,
+  "generator": {
+    "adapter": "cloudflare",
+    "preferred": [{ "model": "@cf/black-forest-labs/flux-2-klein-9b", "perDay": 3 }],
+    "parameters": { "model": "@cf/black-forest-labs/flux-2-klein-4b", "maxSide": 1024 }
+  },
+  "evaluator": null,
+  "prompt": "baseline-v2",
+  "rubric": null
+}

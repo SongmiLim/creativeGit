@@ -43,6 +43,54 @@ export function ReviewPanel({ attempt, checklist, readOnly, busy, canGenerate, o
 
   return (
     <>
+      {comments.map((f) => (
+        <div key={f.id} className="note"><b>{FEEDBACK_LABEL[f.type].split(":")[0]}</b><br />{f.text}</div>
+      ))}
+
+      {readOnly ? (
+        note.value && <div className="note"><b>보내지 않은 메모</b><br />{note.value}</div>
+      ) : (
+        <>
+          <b>이 결과가 마음에 드나요?</b>
+          <button className="primary" disabled={busy} onClick={() => note.flush().then(onApprove, onError)}>⑂ {attempt.number}번 결과로 결정하기</button>
+          <p className="hint">결정한 결과만 새 버전이 됩니다. 나머지 시도는 기록으로 남습니다.</p>
+          <label>
+            고치고 싶다면 (피드백)
+            <textarea rows={3} value={note.value} maxLength={4000} placeholder="무엇을 바꾸고 무엇을 그대로 둘까요?" onChange={(e) => note.change(e.target.value)} />
+          </label>
+          {hasNote && (
+            <select aria-label="피드백 종류" value={type} onChange={(e) => setType(e.target.value as FeedbackType)}>
+              {Object.entries(FEEDBACK_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          )}
+          {hasNote && (
+            <label className="check" data-tip="원본 대신 이 결과를 조금 고칩니다. 여러 번 하면 원본에서 멀어질 수 있습니다"><input type="checkbox" checked={continues} onChange={(e) => setContinues(e.target.checked)} />이 결과에서 이어서 고치기</label>
+          )}
+          <button
+            disabled={busy || !canGenerate || (!hasNote && attempt.mode === "import")}
+            onClick={async () => {
+              try {
+                await note.flush();
+                await onRegenerate(note.value.trim(), type, continues);
+              } catch (error) {
+                onError(error);
+              }
+            }}
+          >↻ 다시 만들기</button>
+          <p className="hint" lang="ko">
+            {hasNote
+              ? continues
+                ? "이 결과에서 적은 부분만 고칩니다. 여러 번 이어서 고치면 원본에서 멀어질 수 있습니다. 피드백은 이 시도에 저장됩니다."
+                : `원본 A와 B에서 다시 만듭니다. ${earlierFeedback ? `지금까지의 피드백 ${earlierFeedback}개도 함께 반영합니다.` : "적은 피드백을 반영합니다."} 피드백은 이 시도에 저장됩니다.`
+              : attempt.mode === "import"
+                ? "가져온 이미지는 피드백을 적어야 다시 만들 수 있습니다."
+                : requestChanged
+                  ? `바꾼 요청으로 A와 B에서 다시 만듭니다.${earlierFeedback ? ` 지금까지의 피드백 ${earlierFeedback}개도 반영합니다.` : ""}`
+                  : "같은 요청으로 다른 결과를 만듭니다. 마음에 안 드는 점을 적으면 그 점을 고칩니다."}
+          </p>
+        </>
+      )}
+
       {evaluation ? (
         <>
           {evaluation.isMock ? (
@@ -84,53 +132,6 @@ export function ReviewPanel({ attempt, checklist, readOnly, busy, canGenerate, o
       )}
 
       {checklist}
-
-      {comments.map((f) => (
-        <div key={f.id} className="note"><b>{FEEDBACK_LABEL[f.type].split(":")[0]}</b><br />{f.text}</div>
-      ))}
-
-      {readOnly ? (
-        note.value && <div className="note"><b>보내지 않은 메모</b><br />{note.value}</div>
-      ) : (
-        <>
-          <label>
-            피드백
-            <textarea rows={3} value={note.value} maxLength={4000} placeholder="무엇을 바꾸고 무엇을 그대로 둘까요?" onChange={(e) => note.change(e.target.value)} />
-          </label>
-          {hasNote && (
-            <select aria-label="피드백 종류" value={type} onChange={(e) => setType(e.target.value as FeedbackType)}>
-              {Object.entries(FEEDBACK_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
-          )}
-          {hasNote && (
-            <label className="row"><input type="checkbox" checked={continues} onChange={(e) => setContinues(e.target.checked)} />이 결과에서 이어서 고치기</label>
-          )}
-          <button
-            disabled={busy || !canGenerate || (!hasNote && attempt.mode === "import")}
-            onClick={async () => {
-              try {
-                await note.flush();
-                await onRegenerate(note.value.trim(), type, continues);
-              } catch (error) {
-                onError(error);
-              }
-            }}
-          >↻ 다시 만들기</button>
-          <p className="hint" lang="ko">
-            {hasNote
-              ? continues
-                ? "이 결과에서 적은 부분만 고칩니다. 여러 번 이어서 고치면 원본에서 멀어질 수 있습니다. 피드백은 이 시도에 저장됩니다."
-                : `원본 A와 B에서 다시 만듭니다. ${earlierFeedback ? `지금까지의 피드백 ${earlierFeedback}개도 함께 반영합니다.` : "적은 피드백을 반영합니다."} 피드백은 이 시도에 저장됩니다.`
-              : attempt.mode === "import"
-                ? "가져온 이미지는 피드백을 적어야 다시 만들 수 있습니다."
-                : requestChanged
-                  ? `바꾼 요청으로 A와 B에서 다시 만듭니다.${earlierFeedback ? ` 지금까지의 피드백 ${earlierFeedback}개도 반영합니다.` : ""}`
-                  : "같은 요청으로 다른 결과를 만듭니다. 마음에 안 드는 점을 적으면 그 점을 고칩니다."}
-          </p>
-          <button className="primary" disabled={busy} onClick={() => note.flush().then(onApprove, onError)}>⑂ {attempt.number}번 결과로 결정하기</button>
-          <p className="hint">결정한 결과만 새 버전이 됩니다. 나머지 시도는 기록으로 남습니다.</p>
-        </>
-      )}
     </>
   );
 }
