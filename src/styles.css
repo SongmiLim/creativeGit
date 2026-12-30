@@ -33,6 +33,7 @@ button.primary:hover:enabled { background: #ccf0cc; }
 .small { padding: 6px 9px; font-size: 12px; }
 /* A button with only a sign in it: quiet until the pointer is on it. */
 .icon { flex: none; width: 30px; height: 30px; padding: 0; background: transparent; border-color: transparent; }
+.icon.framed { width: 34px; height: 34px; background: #272a28; border-color: var(--line2); }
 .svg-icon { flex: none; }
 /* The bar has one loud button; everything else has the same height and stays quiet. */
 .topbar > button:not(.brand, .icon), .topbar > select { height: 34px; padding-block: 0; }

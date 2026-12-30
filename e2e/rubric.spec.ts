@@ -1,6 +1,9 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 
+// Both tests change the common criteria everyone shares, so one runs after the other.
+test.describe.configure({ mode: "default" });
+
 const OWNER_KEY = "e2e-owner-key-".padEnd(43, "0");
 
 /** The owner, with one merge in the owner's own Robot project and the given feedback about it. */

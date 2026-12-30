@@ -221,7 +221,7 @@ export function App() {
   const brand = <button className="brand" onClick={() => go()} aria-label="모든 프로젝트"><span className="brand-mark" aria-hidden="true">⑂</span>creative<span className="mint">.git</span></button>;
   const me = (
     <>
-    <button className="small" onClick={() => setModal({ kind: "records" })} data-tip="기준 관리와 내려받기"><Icon name="settings" />관리</button>
+    <button className="icon framed" aria-label="관리" onClick={() => setModal({ kind: "records" })} data-tip="기준 관리와 내려받기"><Icon name="settings" /></button>
     <button className="small me" onClick={() => setModal({ kind: "nickname" })} aria-label={`내 닉네임: ${nickname.get()}`} data-tip="닉네임 바꾸기">
       <span className="ellipsis">{nickname.get()}</span>{list?.isOwner && <span className="tag green">주인</span>}<Icon name="edit" />
     </button>
