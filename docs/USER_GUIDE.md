@@ -22,7 +22,7 @@
    > A의 고리 형태와 구도는 그대로 유지하고, B의 보라색 광택 재질을 입혀줘.
 3. **Generate**를 누른다. 결과가 나올 때까지 탭을 닫지 않는다.
 4. **vs A**, **vs B**로 원본과 비교한다.
-5. 고칠 점이 있으면 **Your feedback**에 적고 **Revise**를 누른다.
+5. 고칠 점이 있으면 **Your feedback**에 적고 **Regenerate**를 누른다.
 6. 마음에 드는 결과를 고르고 **Approve**를 누른다. 메시지를 적고 **Create merge commit**을 누르면 그래프에 새 버전이 생긴다.
 
 처음부터 다시 하려면 예시를 한 번 더 Fork한다. **3D House**에서는 침대, 의자, 텍스처, 조명 브랜치를, **Robot Character**에서는 머리, 팔, 색, 표정 브랜치를 골라 합쳐 볼 수 있다.
@@ -49,7 +49,7 @@
 ## 내 이미지로 작업하기
 
 1. 위쪽의 프로젝트 목록에서 **New project…** 를 고른다.
-2. **Import image**로 이미지를 올린다. PNG, JPG, WebP를 20MB까지 쓸 수 있다.
+2. **Import image**로 이미지를 올린다. PNG, JPG, WebP를 10MB까지 쓸 수 있다.
 3. 두 번째 이미지부터는 어디에 이을지 고른다.
    - **Continue from the current version**: 지금 버전을 고친 이미지일 때
    - **Start something new**: 지금 있는 이미지와 무관할 때. 예를 들어 램프와 버섯을 합치려면 둘 다 이것으로 올린다
@@ -60,9 +60,9 @@
 
 | 하고 싶은 것 | 버튼 |
 |---|---|
-| 이 결과에서 일부만 고치기 | 피드백을 적고 **Revise** |
-| 같은 요청으로 다른 결과 보기 | **Regenerate** |
-| 요청문을 바꿔 새로 만들기 | 요청문을 고치고 **Generate from A + B** |
+| 이 결과에서 일부만 고치기 | 피드백을 적고 **Regenerate** |
+| 같은 요청으로 다른 결과 보기 | 피드백을 비우고 **Regenerate** |
+| 요청문을 바꿔 새로 만들기 | 요청문을 고치고 **Regenerate** 또는 **Generate from A + B** |
 | 다른 도구로 만든 이미지를 후보로 쓰기 | **Import candidate image** |
 | 병합 그만두기 | **Discard** |
 

@@ -38,7 +38,7 @@ npm run dev      # http://127.0.0.1:5173
 
 1. **Loop Object Study**를 열고 **Fork to edit**를 누른다. `form-study`가 HEAD다. 보라색 커밋을 **우클릭 → Merge into HEAD**.
 2. 요청문을 적고 **Generate**. 후보를 A, B와 비교한다.
-3. 피드백을 적고 **Revise**(고른 후보에서 수정)하거나 **Regenerate**(같은 조건으로 다시)한다.
+3. 마음에 안 드는 점을 적고 **Regenerate**하면 고른 후보에서 고친다. 적지 않으면 같은 조건으로 다시 만든다.
 4. 마음에 드는 시도를 골라 **Approve**. 부모가 둘인 커밋이 생긴다.
 
 Mock 모드는 이 데모 쌍에서만 이미지를 만든다. 다른 쌍은 **Import candidate image**로 다른 도구의 결과를 넣어 이어갈 수 있다.

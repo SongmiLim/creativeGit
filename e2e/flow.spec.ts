@@ -33,21 +33,22 @@ async function openDemoMerge(page: Page) {
   await page.getByLabel("Merge request").fill(REQUEST);
 }
 
-test("merge: generate, revise, review an older attempt, approve", async ({ page }) => {
+test("merge: generate, regenerate with feedback, review an older attempt, approve", async ({ page }) => {
   await openDemoMerge(page);
-  await expect(page.getByRole("button", { name: "Generate" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: /✧ Generate/ })).toBeEnabled();
   await expect(page.getByText("요청문은 결과에 반영되지 않습니다.")).toBeVisible();
-  await page.getByRole("button", { name: "Generate" }).click();
+  await page.getByRole("button", { name: /✧ Generate/ }).click();
   await expect(page.getByText("Generating attempt 1")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Generate" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: /✧ Generate/ })).toBeDisabled();
   await expect(page.getByRole("img", { name: "Attempt 1" })).toBeVisible();
   await expect(page.getByText("Mock image")).toBeVisible();
   await expect(review(page).getByText(/AI가 판단한 것이 아닙니다/)).toBeVisible();
 
   await review(page).getByRole("combobox", { name: /Silhouette/ }).selectOption("agree");
-  await expect(review(page).getByRole("button", { name: "Revise" })).toBeDisabled();
+  await expect(review(page).getByLabel("Feedback type")).toHaveCount(0);
   await review(page).getByLabel("Your feedback").fill("형태가 달라졌어. A의 비례를 유지해.");
-  await review(page).getByRole("button", { name: "Revise" }).click();
+  await expect(review(page)).toContainText("피드백은 이 시도에 저장됩니다");
+  await review(page).getByRole("button", { name: "Regenerate" }).click();
   await expect(page.getByRole("img", { name: "Attempt 2" })).toBeVisible();
   await page.getByText("Attempt record").click();
   await expect(page.locator(".record")).toContainText("Attempt 1");
@@ -80,7 +81,7 @@ test("a draft survives refresh and leaving the screen", async ({ page }) => {
   await openDemoMerge(page);
   await page.reload(); // immediately, before the autosave delay
   await expect(page.getByLabel("Merge request")).toHaveValue(REQUEST);
-  await page.getByRole("button", { name: "Generate" }).click();
+  await page.getByRole("button", { name: /✧ Generate/ }).click();
   await expect(page.getByRole("img", { name: "Attempt 1" })).toBeVisible();
   await review(page).getByLabel("Your feedback").fill("아직 쓰는 중");
   await page.getByRole("button", { name: "← Repository" }).click();
@@ -88,9 +89,24 @@ test("a draft survives refresh and leaving the screen", async ({ page }) => {
   await expect(review(page).getByLabel("Your feedback")).toHaveValue("아직 쓰는 중");
 });
 
+test("regenerate without feedback repeats the request, or uses an edited one", async ({ page }) => {
+  await openDemoMerge(page);
+  await page.getByRole("button", { name: /✧ Generate/ }).click();
+  await expect(page.getByRole("img", { name: "Attempt 1" })).toBeVisible();
+  await review(page).getByRole("button", { name: "Regenerate" }).click();
+  await expect(page.getByRole("img", { name: "Attempt 2" })).toBeVisible();
+  await page.getByText("Attempt record").click();
+  await expect(page.locator(".record")).toContainText("RepeatsAttempt 1");
+  await page.getByLabel("Merge request").fill("A의 형태에 B의 색만 입혀줘.");
+  await expect(review(page)).toContainText("바꾼 요청문으로");
+  await review(page).getByRole("button", { name: "Regenerate" }).click();
+  await expect(page.getByRole("img", { name: "Attempt 3" })).toBeVisible();
+  await expect(page.locator(".record")).toContainText("B의 색만 입혀줘");
+});
+
 test("cancel, then try again", async ({ page }) => {
   await openDemoMerge(page);
-  await page.getByRole("button", { name: "Generate" }).click();
+  await page.getByRole("button", { name: /✧ Generate/ }).click();
   await page.getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByText("This attempt was stopped.")).toBeVisible();
   await page.getByRole("button", { name: "Try again" }).click();
@@ -102,7 +118,7 @@ test("a pair without mock images fails openly, and an imported candidate can be 
   await inspector(page).getByRole("button", { name: "Merge into HEAD" }).click();
   await page.getByLabel("Merge request").fill(REQUEST);
   await expect(page.getByText(/이 이미지 쌍에는 준비된 데모 이미지도 없습니다/)).toBeVisible();
-  await page.getByRole("button", { name: "Generate" }).click();
+  await page.getByRole("button", { name: /✧ Generate/ }).click();
   await expect(page.getByRole("alert")).toContainText("준비된 데모 이미지가 없습니다");
   await expect(page.getByRole("button", { name: "데모 이미지로 체험하기" })).toHaveCount(0);
   await page.locator("input[type=file]").setInputFiles(image("c3"));
@@ -213,7 +229,7 @@ test("panels do not overflow sideways", async ({ page }) => {
     expect(await overflowing(), `repository at ${width}px`).toEqual([]);
   }
   await openDemoMerge(page);
-  await page.getByRole("button", { name: "Generate" }).click();
+  await page.getByRole("button", { name: /✧ Generate/ }).click();
   await expect(page.getByRole("img", { name: "Attempt 1" })).toBeVisible();
   for (const width of [1440, 1024, 700]) {
     await page.setViewportSize({ width, height: 900 });
@@ -246,7 +262,7 @@ test("AI mode sends shrunk images, says where they go, and shows the result with
   });
   await openDemoMerge(page);
   await expect(page.getByText(/Cloudflare Workers AI/)).toBeVisible();
-  await page.getByRole("button", { name: "Generate" }).click();
+  await page.getByRole("button", { name: /✧ Generate/ }).click();
   await expect(page.getByRole("img", { name: "Attempt 1" })).toBeVisible();
   await expect(page.getByText("Mock image")).toHaveCount(0);
   await expect(review(page)).toContainText("Not evaluated");
@@ -270,16 +286,16 @@ test("generating waits until the server says whether AI is on, even if the first
   await page.reload();
   await openDemoMerge(page);
   await expect(page.getByText(/AI를 쓸 수 있는지 확인하는 중/)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Generate" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: /✧ Generate/ })).toBeDisabled();
   answer();
-  await expect(page.getByRole("button", { name: "Generate" })).toBeEnabled({ timeout: 10_000 });
+  await expect(page.getByRole("button", { name: /✧ Generate/ })).toBeEnabled({ timeout: 10_000 });
   await expect(page.getByText(/Cloudflare Workers AI/)).toBeVisible();
 });
 
 test("a failed AI call is explained, keeps the request, and shows demo images only when asked", async ({ page }) => {
   const sent = await fakeLiveServer(page, { status: 429, body: { code: "daily_limit", message: "오늘 쓸 수 있는 AI 생성 10회를 모두 썼습니다." } });
   await openDemoMerge(page);
-  await page.getByRole("button", { name: "Generate" }).click();
+  await page.getByRole("button", { name: /✧ Generate/ }).click();
   await expect(page.getByRole("alert")).toContainText("AI 생성 10회를 모두 썼습니다");
   await expect(page.getByLabel("Merge request")).toHaveValue(REQUEST);
   await expect(attempts(page)).toHaveCount(1); // no automatic switch
