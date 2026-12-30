@@ -1,0 +1,44 @@
+[
+  {
+    "folder": "house", "name": "3D House", "author": "songmiLim", "head": "main",
+    "branches": { "main": "window", "bed": "bed-2", "chair": "chair-2", "texture": "texture-2", "lighting": "lighting-2" },
+    "commits": [
+      { "image": "empty-room", "message": "Empty room" },
+      { "image": "window", "parent": "empty-room", "message": "Add a window" },
+      { "image": "bed-1", "parent": "window", "message": "Add a low bed" },
+      { "image": "chair-1", "parent": "window", "message": "Add a mustard chair" },
+      { "image": "texture-1", "parent": "window", "message": "Wood floor and green walls" },
+      { "image": "lighting-1", "parent": "window", "message": "Night with a floor lamp" },
+      { "image": "bed-2", "parent": "bed-1", "message": "Headboard and blue blanket" },
+      { "image": "chair-2", "parent": "chair-1", "message": "Armrests and a cushion" },
+      { "image": "texture-2", "parent": "texture-1", "message": "Brick wall on the right" },
+      { "image": "lighting-2", "parent": "lighting-1", "message": "Add three pendant lights" }
+    ]
+  },
+  {
+    "folder": "robot", "name": "Robot Character", "author": "songmiLim", "head": "main",
+    "branches": { "main": "basic", "head": "head-2", "arms": "arms-2", "color": "color-2", "face": "face-2" },
+    "commits": [
+      { "image": "basic", "message": "Basic robot" },
+      { "image": "head-1", "parent": "basic", "message": "Round head with an antenna" },
+      { "image": "arms-1", "parent": "basic", "message": "Arms with claws" },
+      { "image": "color-1", "parent": "basic", "message": "Yellow paint" },
+      { "image": "face-1", "parent": "basic", "message": "Smiling face" },
+      { "image": "head-2", "parent": "head-1", "message": "Add red ears" },
+      { "image": "arms-2", "parent": "arms-1", "message": "Wave one hand" },
+      { "image": "color-2", "parent": "color-1", "message": "Teal and copper paint" },
+      { "image": "face-2", "parent": "face-1", "message": "Big round eyes" }
+    ]
+  },
+  {
+    "folder": "loop", "name": "Loop Object Study", "author": "songmiLim", "head": "form-study",
+    "branches": { "main": "initial", "form-study": "a", "material-study": "b" },
+    "commits": [
+      { "image": "initial", "message": "Initial loop concept" },
+      { "image": "a1", "parent": "initial", "message": "Explore a taller silhouette" },
+      { "image": "b1", "parent": "initial", "message": "Explore polished metal" },
+      { "image": "a", "parent": "a1", "message": "Refine asymmetry and silhouette" },
+      { "image": "b", "parent": "b1", "message": "Explore violet lacquer material" }
+    ]
+  }
+]

@@ -1,0 +1,126 @@
+<!doctype html>
+<!-- Draws the images of the sample projects. Original work, no third-party material.
+     Open in a browser and call render("house", {...}) or render("robot", {...}). See samples/render.mjs. -->
+<canvas id="c" width="992" height="744"></canvas>
+<script>
+const HEAD = `precision highp float;
+uniform vec4 A, B; uniform float tile;
+const vec2 R = vec2(992., 744.);
+float box(vec3 p, vec3 b, float r){ vec3 q=abs(p)-b+r; return length(max(q,0.))+min(max(q.x,max(q.y,q.z)),0.)-r; }
+float cyl(vec3 p, float r, float h){ vec2 d=vec2(length(p.xz)-r,abs(p.y)-h); return min(max(d.x,d.y),0.)+length(max(d,0.)); }
+float cap(vec3 p, vec3 a, vec3 b, float r){ vec3 q=p-a,k=b-a; return length(q-k*clamp(dot(q,k)/dot(k,k),0.,1.))-r; }
+float hash(vec2 p){ return fract(sin(dot(p,vec2(41.3,289.1)))*43758.5); }
+vec2 pick(vec2 a, vec2 b){ return a.x<b.x?a:b; }
+vec3 nor(vec3 p); float shad(vec3 o, vec3 l, float far); float ao(vec3 p, vec3 n);
+`;
+// Every scene defines map() -> (distance, material), color(), and the camera and light.
+const TAIL = `
+vec3 nor(vec3 p){ vec2 e=vec2(.0012,0); return normalize(vec3(map(p+e.xyy).x-map(p-e.xyy).x,map(p+e.yxy).x-map(p-e.yxy).x,map(p+e.yyx).x-map(p-e.yyx).x)); }
+float shad(vec3 o, vec3 l, float far){ float r=1.,t=.03; for(int i=0;i<60;i++){ float d=map(o+l*t).x; r=min(r,10.*d/t); t+=clamp(d,.015,.25); if(r<.003||t>far) break; } return clamp(r,0.,1.); }
+float ao(vec3 p, vec3 n){ float s=0.,w=1.; for(int i=1;i<6;i++){ float h=.07*float(i); s+=(h-map(p+n*h).x)*w; w*=.65; } return clamp(1.-1.1*s,0.,1.); }
+void main(){
+  vec3 sum=vec3(0);
+  for(int k=0;k<4;k++){
+    vec2 o=vec2(mod(float(k),2.),floor(float(k)/2.))*.5-.25, u=(gl_FragCoord.xy+o-.5*R)/R.y;
+    vec3 w=normalize(TA-RO),x=normalize(cross(w,vec3(0,1,0))),y=cross(x,w),rd=normalize(u.x*x+u.y*y+FOC*w);
+    float t=.5,m=-1.; for(int i=0;i<200;i++){ vec2 h=map(RO+rd*t); if(h.x<.0007*t){ m=h.y; break; } t+=h.x*.9; if(t>40.) break; }
+    sum+= m<0. ? sky(u) : lit(RO+rd*t,rd,m);
+  }
+  vec3 c=sum/4.; gl_FragColor=vec4(pow(clamp(c/(1.+.18*c),0.,1.),vec3(.82)),1.);
+}`;
+const SCENES = {
+  // A: bed, chair, texture, lighting (0 = none, 1 = first version, 2 = second version). B.x: window
+  house: HEAD + `
+const vec3 RO=vec3(8.2,6.9,8.2), TA=vec3(-.1,.75,-.1); const float FOC=2.3;
+vec3 sky(vec2 u){ return A.w>.5?vec3(.05,.06,.1):vec3(.83,.85,.86); }
+vec2 map(vec3 p){
+  vec2 d=vec2(box(p-vec3(0,-.1,0),vec3(2.3,.1,2.3),.01),1.);
+  float hole=B.x>.5?box(p-vec3(-2.3,1.65,-.5),vec3(.3,.55,.7),.01):9.;
+  d=pick(d,vec2(max(box(p-vec3(-2.38,1.35,-.08),vec3(.08,1.55,2.38),.01),-hole),2.));
+  d=pick(d,vec2(box(p-vec3(0,1.35,-2.38),vec3(2.3,1.55,.08),.01),3.));
+  if(B.x>.5){ vec3 q=p-vec3(-2.36,1.65,-.5); float f=max(box(q,vec3(.13,.62,.77),.01),-box(q,vec3(.4,.54,.69),.01)); f=min(f,min(box(q,vec3(.04,.55,.025),.005),box(q,vec3(.04,.025,.7),.005))); d=pick(d,vec2(f,4.)); }
+  if(A.x>.5){ vec3 q=p-vec3(-1.05,0,-1.02);
+    d=pick(d,vec2(box(q-vec3(0,.22,0),vec3(.82,.1,1.2),.03),5.));
+    d=pick(d,vec2(box(vec3(abs(q.x)-.72,q.y-.07,abs(q.z)-1.1),vec3(.05,.08,.05),.01),5.));
+    d=pick(d,vec2(box(q-vec3(0,.43,0),vec3(.78,.13,1.15),.09),6.));
+    d=pick(d,vec2(box(vec3(abs(q.x)-.38,q.y-.6,q.z+.82),vec3(.3,.08,.2),.07),6.));
+    if(A.x>1.5){ d=pick(d,vec2(box(q-vec3(0,.62,-1.24),vec3(.86,.6,.06),.04),5.)); d=pick(d,vec2(box(q-vec3(0,.5,.42),vec3(.83,.13,.75),.09),7.)); } }
+  if(A.y>.5){ vec3 q=p-vec3(1.15,0,.35); float a=.6; q.xz=mat2(cos(a),-sin(a),sin(a),cos(a))*q.xz;
+    d=pick(d,vec2(box(q-vec3(0,.45,0),vec3(.4,.09,.4),.06),8.));
+    d=pick(d,vec2(box(q-vec3(0,.86,-.37),vec3(.4,.4,.07),.06),8.));
+    d=pick(d,vec2(cap(vec3(abs(q.x),q.y,abs(q.z)),vec3(.3,.4,.3),vec3(.36,.02,.36),.03),5.));
+    if(A.y>1.5){ d=pick(d,vec2(box(vec3(abs(q.x)-.42,q.y-.66,q.z),vec3(.055,.05,.36),.04),5.)); d=pick(d,vec2(box(q-vec3(0,.72,-.22),vec3(.24,.2,.08),.07),9.)); } }
+  if(A.w>.5){ vec3 q=p-vec3(1.75,0,-1.75);
+    d=pick(d,vec2(min(cyl(q-vec3(0,.03,0),.24,.03),cyl(q-vec3(0,.8,0),.025,.8)),10.));
+    d=pick(d,vec2(cyl(q-vec3(0,1.72,0),.3-.1*(q.y-1.72),.22),11.));
+    if(A.w>1.5) for(int i=0;i<3;i++) d=pick(d,vec2(min(length(p-vec3(.1+.45*float(i),1.95-.22*float(i),-.1+.1*float(i)))-.13,cyl(p-vec3(.1+.45*float(i),2.6-.11*float(i),-.1+.1*float(i)),.008,.65)),11.)); }
+  return d; }
+vec3 color(vec3 p, float m){
+  if(m<1.5){ if(A.z<.5) return vec3(.72); float r=floor(p.x/.32),z=p.z/1.5+hash(vec2(r,3.)); float e=min(fract(p.x/.32),1.-fract(p.x/.32))*.32; e=min(e,min(fract(z),1.-fract(z))*1.5); return mix(vec3(.5,.29,.15),vec3(.72,.46,.26),hash(vec2(r,floor(z))))*(.93+.07*sin(p.x*70.+sin(p.z*4.)*2.))*smoothstep(0.,.012,e); }
+  if(m<3.5&&A.z>1.5&&m>2.5){ vec2 q=p.xy/vec2(.42,.17); q.x+=.5*mod(floor(q.y),2.); vec2 e=min(fract(q),1.-fract(q))*vec2(.42,.17); return mix(vec3(.78,.74,.69),mix(vec3(.6,.25,.17),vec3(.74,.36,.25),hash(floor(q))),smoothstep(.008,.018,min(e.x,e.y))); }
+  if(m<3.5) return A.z>.5?vec3(.62,.7,.62):vec3(.86);
+  if(m<4.5) return vec3(.93); if(m<5.5) return vec3(.55,.34,.18); if(m<6.5) return vec3(.94,.93,.9); if(m<7.5) return vec3(.16,.33,.5);
+  if(m<8.5) return vec3(.86,.58,.16); if(m<9.5) return vec3(.93,.9,.82); return vec3(.12); }
+vec3 lit(vec3 p, vec3 rd, float m){
+  if(m>10.5) return vec3(2.6,1.9,1.05);
+  vec3 n=nor(p),al=color(p,m); float a=ao(p,n); vec3 l=normalize(vec3(.55,1.1,.75)); bool night=A.w>.5;
+  vec3 c=al*(night?vec3(.1,.13,.22):vec3(.5))*a;
+  c+=al*(night?vec3(.1,.13,.22):vec3(.85,.82,.76))*max(dot(n,l),0.)*shad(p+n*.01,l,8.);
+  if(night){ vec3 q=vec3(1.75,1.35,-1.75)-p; float d=length(q); q/=d; c+=al*vec3(2.5,1.55,.7)*(.25+.75*max(dot(n,q),0.))*a/(1.+.55*d*d);
+    if(A.w>1.5){ q=vec3(.55,1.5,0)-p; d=length(q); q/=d; c+=al*vec3(1.9,1.25,.62)*max(dot(n,q),0.)*a/(.7+.45*d*d); } }
+  return c; }` + TAIL,
+  // A: head, arms, color, face (0 = plain, 1 = first version, 2 = second version)
+  robot: HEAD + `
+const vec3 RO=vec3(1.5,2.1,6.4), TA=vec3(0,1.45,0); const float FOC=1.85;
+vec3 sky(vec2 u){ return mix(vec3(.8,.82,.83),vec3(.62,.65,.67),smoothstep(-.2,.6,u.y)); }
+vec2 map(vec3 p){
+  vec2 d=vec2(p.y,0.); vec3 s=vec3(abs(p.x),p.yz);
+  d=pick(d,vec2(box(p-vec3(0,1.02,0),vec3(.5,.45,.36),.14),1.));
+  d=pick(d,vec2(box(p-vec3(0,1.02,.35),vec3(.24,.17,.04),.03),2.));
+  d=pick(d,vec2(cyl(s-vec3(.23,.4,0),.1,.2),2.)); d=pick(d,vec2(box(s-vec3(.25,.11,.07),vec3(.18,.11,.27),.08),1.));
+  d=pick(d,vec2(cyl(p-vec3(0,1.52,0),.13,.1),2.));
+  vec3 h=p-vec3(0,1.98,0);
+  if(A.x<.5) d=pick(d,vec2(box(h,vec3(.55,.4,.42),.13),1.)); else d=pick(d,vec2(max(length(h/vec3(1.12,1.,1.))-.56,-h.y-.4),1.));
+  d=pick(d,vec2(box(h-vec3(0,0,A.x<.5?.4:.46),vec3(.4,.23,.06),.05),3.));
+  if(A.x>.5){ d=pick(d,vec2(cap(h,vec3(0,.5,0),vec3(0,.85,0),.025),2.)); d=pick(d,vec2(length(h-vec3(0,.9,0))-.09,4.)); }
+  if(A.x>1.5){ vec3 q=vec3(abs(h.x)-.64,h.yz); d=pick(d,vec2(length(vec2(length(q.yz)-.0,q.x))-.17,4.)); }
+  if(A.y<.5){ d=pick(d,vec2(cap(s,vec3(.58,1.3,0),vec3(.76,.78,.08),.09),2.)); d=pick(d,vec2(length(s-vec3(.78,.7,.1))-.14,1.)); }
+  else { bool up=A.y>1.5&&p.x>0.; vec3 e=up?vec3(.98,1.45,.1):vec3(.92,1.0,.1),w=up?vec3(1.05,1.95,.2):vec3(.86,.62,.35);
+    d=pick(d,vec2(length(s-vec3(.6,1.32,0))-.17,4.)); d=pick(d,vec2(cap(s,vec3(.6,1.32,0),e,.085),2.)); d=pick(d,vec2(cap(s,e,w,.12),1.));
+    vec3 q=s-w-(up?vec3(0,.2,.03):vec3(-.02,-.15,.1)); float c=max(length(q.xy)-.19,abs(q.z)-.07); c=max(c,-length(q.xy)+.09); c=max(c,-box(q-vec3(0,up?.15:-.15,0),vec3(.065,.16,.2),.01)); d=pick(d,vec2(c,2.)); }
+  return d; }
+vec3 color(vec3 p, float m){
+  if(m<1.5){ if(A.z<.5) return vec3(.83,.84,.84); if(A.z>1.5&&p.y>.6&&p.y<1.5&&abs(p.x)<.52&&abs(p.y-.82)<.055) return vec3(.95,.93,.87); return A.z>1.5?vec3(.1,.45,.5):vec3(.95,.62,.1); }
+  if(m<2.5) return A.z>1.5?vec3(.85,.55,.3):vec3(.27,.29,.31);
+  if(m<3.5) return vec3(.05,.07,.09); return A.z>1.5?vec3(.95,.45,.25):vec3(.85,.2,.16); }
+vec3 lit(vec3 p, vec3 rd, float m){
+  vec3 n=nor(p),l=normalize(vec3(-.55,1.1,.9)); float a=ao(p,n),s=shad(p+n*.01,l,7.);
+  if(m<.5) return mix(vec3(.72,.74,.75)*(.55+.5*s)*(.55+.45*a),sky(vec2(0,-.2)),smoothstep(3.,8.,length(p.xz)));
+  if(m>2.5&&m<3.5){ vec2 q=vec2(abs(p.x)-.19,p.y-1.98); float on;
+    if(A.w<.5) on=smoothstep(.075,.065,length(q)); else if(A.w<1.5) on=max(smoothstep(.028,.018,abs(length(q-vec2(0,-.03))-.085))*step(-.03,q.y),smoothstep(.022,.014,abs(length(vec2(p.x,p.y-1.94))-.1))*step(p.y,1.9));
+    else on=max(smoothstep(.1,.09,length(q-vec2(0,.02)))*step(.045,length(q-vec2(.03,.05))),smoothstep(.022,.014,abs(length(vec2(p.x,p.y-1.94))-.1))*step(p.y,1.9));
+    if(on>.01) return mix(vec3(.03),vec3(.35,1.5,1.45),on); }
+  vec3 c=color(p,m)*(.42*a+.85*max(dot(n,l),0.)*s); return c+vec3(.35)*pow(max(dot(reflect(rd,n),l),0.),45.)*s; }` + TAIL,
+};
+const gl = c.getContext("webgl", { preserveDrawingBuffer: true });
+gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+const programs = {};
+function program(name) {
+  if (programs[name]) return programs[name];
+  const p = gl.createProgram();
+  for (const [kind, text] of [[gl.VERTEX_SHADER, "attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}"], [gl.FRAGMENT_SHADER, SCENES[name]]]) {
+    const s = gl.createShader(kind); gl.shaderSource(s, text); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    gl.attachShader(p, s);
+  }
+  gl.linkProgram(p); gl.enableVertexAttribArray(0); gl.bindAttribLocation(p, 0, "p"); gl.linkProgram(p);
+  return (programs[name] = p);
+}
+window.render = (name, a, b = [0, 0, 0, 0]) => {
+  const p = program(name); gl.useProgram(p); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  gl.uniform4fv(gl.getUniformLocation(p, "A"), a); gl.uniform4fv(gl.getUniformLocation(p, "B"), b);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  return c.toDataURL("image/jpeg", 0.9);
+};
+</script>
