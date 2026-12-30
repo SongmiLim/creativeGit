@@ -341,7 +341,7 @@ test("a new visitor gets a random nickname, and a changed one signs the next com
   await page.reload();
   const me = page.getByRole("button", { name: /Your nickname/ });
   const given = (await me.innerText()).replace("✎", "").trim();
-  expect(given).toMatch(/^[A-Z][a-z]+ [A-Z][a-z]+$/);
+  expect(given).toMatch(/^[가-힣]+ [가-힣]+$/);
   await page.reload();
   await expect(me).toContainText(given);
   await me.click();

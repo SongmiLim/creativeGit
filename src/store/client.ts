@@ -41,10 +41,10 @@ function visitorKey(): string {
   return key;
 }
 
-const MOODS = "Brave Calm Clever Cozy Curious Gentle Happy Jolly Lucky Mellow Quiet Shiny Sleepy Sunny Swift Witty".split(" ");
-const ANIMALS = "Badger Bear Cat Deer Duck Fox Hedgehog Koala Otter Owl Panda Penguin Rabbit Seal Squirrel Whale".split(" ");
+const DOING = "하품하는 졸린 꼬물거리는 뒹구는 춤추는 콧노래하는 기지개켜는 몽글몽글한 말랑한 폭신한 수줍은 느긋한 반짝이는 통통한 멍때리는 산책하는 간식먹는 배고픈 엉뚱한 포근한".split(" ");
+const WHO = "세이지 바질 민트 수달 고슴도치 아기곰 너구리 햄스터 펭귄 토끼 오리 다람쥐 감자 고구마 만두 찹쌀떡 푸딩 마시멜로 버섯 구름".split(" ");
 const pick = (words: string[]) => words[Math.floor(Math.random() * words.length)]!;
-export const randomNickname = () => `${pick(MOODS)} ${pick(ANIMALS)}`;
+export const randomNickname = () => `${pick(DOING)} ${pick(WHO)}`;
 
 /** Like Git's user.name: written into every commit. New visitors get a random one and can change it. */
 export const nickname = {
