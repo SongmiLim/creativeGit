@@ -83,6 +83,35 @@ test("merge: generate, regenerate with feedback, review an older attempt, approv
   await expect(attempts(page)).toHaveCount(2);
 });
 
+test("the merge screen shows only the request first, without scrolling", async ({ page }) => {
+  await openDemoMerge(page);
+  const make = page.getByRole("button", { name: /^✧/ });
+  const request = page.getByRole("textbox", { name: "요청문" });
+  await expect(review(page)).toHaveCount(0);
+  await request.fill("");
+  await expect(make).toBeDisabled();
+  for (const [width, height] of [[1440, 800], [1366, 650]] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(make, `${width}x${height}`).toBeInViewport({ ratio: 1 });
+    await expect(request).toBeInViewport({ ratio: 1 });
+  }
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await page.screenshot({ path: "test-results/setup.png" });
+  await page.getByRole("button", { name: "B에서 바꾸기" }).click();
+  await page.getByRole("button", { name: "A의 색과 재질을 입혀 줘" }).click();
+  await expect(request).toHaveValue("A의 색과 재질을 입혀 줘");
+  await expect(page.getByRole("group", { name: "요청문 예시" })).toHaveCount(0); // never replaces written text
+  await page.setViewportSize({ width: 390, height: 800 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await make.click();
+  await expect(page.getByRole("img", { name: "1번 결과" })).toBeVisible();
+  for (const button of [make, review(page).getByRole("button", { name: "1번 결과로 결정하기" }), review(page).getByRole("button", { name: "다시 만들기" })])
+    await expect(button).toBeInViewport({ ratio: 1 });
+  await expect(page.getByText("내 작업으로 저장했습니다")).toHaveCount(0);
+  await page.screenshot({ path: "test-results/reviewing.png" });
+});
+
 test("a draft survives refresh and leaving the screen", async ({ page }) => {
   await openDemoMerge(page);
   await page.reload(); // immediately, before the autosave delay
@@ -307,6 +336,8 @@ test("panels are resized by dragging, within limits, and stay that way", async (
   expect(await width(".sidebar")).toBe(220);
 
   await openDemoMerge(page);
+  await expect(page.getByRole("separator")).toHaveCount(0); // one column until there is a result
+  await page.getByRole("button", { name: /^✧/ }).click();
   await expect(page.getByRole("separator")).toHaveCount(2);
   const before = await width(".panel");
   await drag("요청 칸 너비", 60);

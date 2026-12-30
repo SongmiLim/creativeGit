@@ -54,6 +54,11 @@ const BASES: { value: Base; label: string; hint: string }[] = [
   { value: "B", label: "B에서 바꾸기", hint: "B를 그대로 두고 요청한 것만 바꿉니다." },
   { value: "mix", label: "둘을 섞기", hint: "두 이미지의 특징을 섞어 새로 만듭니다." },
 ];
+const EXAMPLES: Record<Base, string[]> = {
+  A: ["B의 색과 재질을 입혀 줘", "B에 있는 물건을 넣어 줘", "B의 배경으로 바꿔 줘"],
+  B: ["A의 색과 재질을 입혀 줘", "A에 있는 물건을 넣어 줘", "A의 배경으로 바꿔 줘"],
+  mix: ["A의 형태와 B의 색을 섞어 줘", "B의 형태와 A의 색을 섞어 줘"],
+};
 const baseOf = (a: Attempt | undefined) => (a?.parameters?.base as Base | undefined) ?? "A";
 
 function Workspace({ session, setSession, repo, status, onBack, onManageRubric, say, onError }: Props & { session: Session; setSession: (s: Session) => void }) {
@@ -73,6 +78,7 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
 
   const canEdit = repo.project.mine;
   const readOnly = !canEdit || session.status === "approved" || session.status === "cancelled";
+  const setup = !readOnly && session.attempts.length === 0; // nothing to review yet: only the request, in the middle
   const running = session.status === "running";
   const busy = pending || running;
   const view = session.attempts.find((a) => a.id === viewId) ?? null;
@@ -150,9 +156,9 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
     <div className="source">
       <div className="row">
         <span className={`tag ${role === "A" ? "green" : "violet"}`}>{role}</span>
-        <b className="ellipsis">{commit.message}</b>
+        <b className="ellipsis" title={`${commit.message} (${short(commit.id)})`}>{commit.message}</b>
         <span className="spacer" />
-        <span className="mono muted">{short(commit.id)}</span>
+        {base === role && <span className="tag">바탕</span>}
       </div>
       <button className="image-button" aria-label={`${role} 크게 보기`} onClick={() => setZoomed({ assetId: commit.assetId, title: `${role} · ${commit.message}` })}>
         <Thumb assetId={commit.assetId} alt={`${role}: ${commit.message}`} className="preview" />
@@ -161,21 +167,23 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
   );
 
   return (
-    <main className="merge">
+    <main className={`merge ${setup ? "setup" : ""}`}>
       <div className="merge-head">
         <button className="ghost" onClick={() => onBack(session.mergedCommitId ?? undefined)}>← 버전 그래프</button>
         <h1>이미지 합치기</h1>
         <span className={`tag ${STATUS_TAG[session.status]}`}>{SESSION_LABEL[session.status]}</span>
         <span className="spacer" />
         <span className="hint">{readOnly ? "지난 기록 (보기만 가능)" : "자동으로 저장됩니다"}</span>
-        <button className="small ghost" onClick={() => exportSession(session.id, "md")}>↓ Markdown</button>
-        <button className="small ghost" onClick={() => exportSession(session.id, "json")}>↓ JSON</button>
+        {!setup && <button className="small ghost" onClick={() => exportSession(session.id, "md")}>↓ Markdown</button>}
+        {!setup && <button className="small ghost" onClick={() => exportSession(session.id, "json")}>↓ JSON</button>}
         {!readOnly && <button className="small ghost" disabled={busy} onClick={() => setModal("discard")}>그만두기</button>}
       </div>
 
       <section className="panel" aria-label="합칠 이미지와 요청문">
-        {source("A", session.base)}
-        {source("B", session.incoming)}
+        <div className="sources">
+          {source("A", session.base)}
+          {source("B", session.incoming)}
+        </div>
         {!readOnly && (
           <div role="group" aria-labelledby="base-title" className="bases">
             <b id="base-title">무엇을 바탕으로 할까요?</b>
@@ -186,18 +194,25 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
           </div>
         )}
         <label>
-          요청문
+          {setup ? "어떻게 합칠까요? (요청문)" : "요청문"}
           <textarea
-            rows={4}
+            rows={setup ? 2 : 4}
             value={intent.value}
             maxLength={4000}
             disabled={readOnly}
-            placeholder="예: A의 실루엣과 비례는 유지하고 B의 색상과 재질을 적용해 줘."
+            placeholder="무엇을 지키고 무엇을 바꿀지 적어 주세요."
             onChange={(event) => intent.change(event.target.value)}
           />
         </label>
         {!readOnly && (
           <>
+            {setup && !intent.value.trim() && (
+              <div className="examples" role="group" aria-label="요청문 예시">
+                <span className="hint">예시로 시작하기</span>
+                {EXAMPLES[base].map((text) => <button key={text} className="small" onClick={() => intent.change(text)}>{text}</button>)}
+              </div>
+            )}
+            <button className={setup ? "primary make" : ""} disabled={busy || !engine || !intent.value.trim()} onClick={() => start({ mode: "initial" })}>✧ {setup ? "만들기" : "피드백 없이 새로 만들기"}</button>
             {engine === "mock" ? (
               <p className="note warn" lang="ko">
                 <b>데모 모드</b><br />
@@ -212,8 +227,7 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
                   : "AI를 쓸 수 있는지 확인하는 중입니다…"}
               </p>
             )}
-            <button className="primary" disabled={busy || !engine || !intent.value.trim()} onClick={() => start({ mode: "initial" })}>✧ {session.attempts.length > 0 ? "피드백 없이 새로 만들기" : "만들기"}</button>
-            <button disabled={busy} onClick={() => fileInput.current?.click()}>＋ 다른 이미지 가져오기</button>
+            <button className={setup ? "small ghost" : ""} disabled={busy} onClick={() => fileInput.current?.click()}>＋ 다른 이미지 가져오기</button>
             <input
               ref={fileInput}
               type="file"
@@ -228,6 +242,7 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
         )}
       </section>
 
+      {!setup && <>
       <Resizer panel="source" side="left" label="요청 칸 너비" />
       <section className="candidate" aria-label="결과">
         <div className="row">
@@ -331,9 +346,10 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
             onApprove={() => setModal("approve")}
           />
         ) : (
-          <p className="hint">결과가 나오면 여기서 평가를 보고 피드백을 적을 수 있습니다.</p>
+          <p className="hint">결과가 나오면 여기서 결정하거나 고칠 점을 적을 수 있습니다.</p>
         )}
       </section>
+      </>}
 
       {zoomed && <Lightbox {...zoomed} onClose={() => setZoomed(null)} />}
       {modal === "approve" && view && (

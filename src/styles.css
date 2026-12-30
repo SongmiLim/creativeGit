@@ -168,6 +168,18 @@ legend { font-size: 12px; font-weight: 600; padding: 0 4px; }
 .panel > * { flex: none; }
 .panel:first-of-type { border-right: 1px solid var(--line); }
 .panel:last-of-type { border-left: 1px solid var(--line); }
+/* Before the first result: everything needed fits on one screen, in the order it is done. */
+.merge.setup { grid-template-columns: minmax(0, 1fr); }
+.setup .panel { gap: 14px; padding: 20px max(16px, calc(50% - 400px)); border: 0; background: var(--canvas); }
+.setup .sources { gap: 16px; }
+.setup .source .preview { aspect-ratio: auto; height: clamp(110px, 100vh - 600px, 340px); }
+.setup .bases { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 6px 14px; }
+.setup .bases .hint { grid-column: 2; }
+.setup label { font-size: 14px; }
+.setup label > textarea { min-height: 62px; font-size: 14px; }
+.setup .make { padding: 13px; font-size: 15px; }
+.examples { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sources { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .source { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; }
 .source .tag { flex: none; }
 .source .preview { aspect-ratio: 16 / 10; }
@@ -211,6 +223,8 @@ legend { font-size: 12px; font-weight: 600; padding: 0 4px; }
 }
 @media (max-width: 800px) {
   .merge { display: block; }
+  .setup .bases { grid-template-columns: minmax(0, 1fr); }
+  .setup .bases .hint { grid-column: 1; }
   .merge-head { flex-wrap: wrap; }
 }
 
