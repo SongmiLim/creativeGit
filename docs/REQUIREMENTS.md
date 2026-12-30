@@ -32,7 +32,7 @@
 | F32 | 실제 A + B + 요청문 호출 | Milestone 2. 연결은 확인, Baseline 실험은 아직 |
 | F35 | 이미지를 포함한 프로젝트 백업과 복원 | 제안 |
 | F36 | 로그인 | 만들지 않는다(DL-017) |
-| F37 | 이미지와 이력의 서버 저장 | 구현. Supabase 연결은 확인 전([STORAGE_DESIGN](STORAGE_DESIGN.md)) |
+| F37 | 이미지와 이력의 서버 저장 | 구현. 배포본에서는 확인 전([STORAGE_DESIGN](STORAGE_DESIGN.md)) |
 | F33 | 의도 분석과 Merge Plan | Milestone 3, 소유자 설계 후 |
 | F21 | 의미적 Diff | Milestone 3. 평가와 함께 검토 |
 | F30 | Creative Conflict | Milestone 3 |

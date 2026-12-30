@@ -18,7 +18,7 @@
 |---|---|
 | 업로드, Commit, Branch, Checkout, Merge, 승인, 기록 내보내기 | 동작함 |
 | **AI 모드** (Cloudflare Workers AI, FLUX.2 klein 4B) | 동작함. 키를 넣으면 켜진다. 2026-12-28에 배포본 API와 로컬 화면에서 데모 쌍으로 Generate와 Revise를 한 번씩, 모두 4회 확인했다 |
-| 서버 저장(Supabase), 프로젝트 관리, Fork | 로컬에서 확인함. 실제 Supabase 연결은 아직 확인하지 않았다 |
+| 서버 저장(Supabase), 프로젝트 관리, Fork | 실제 Supabase에서 확인함. 배포본에서는 아직 확인하지 않았다 |
 | AI 평가 | 없음 |
 
 4회는 연결을 확인한 것이지 성능을 측정한 것이 아니다. 측정된 AI 성능은 아직 없다.

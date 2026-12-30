@@ -1,6 +1,6 @@
 # STORAGE_DESIGN — 서버 저장
 
-**상태:** 구현했고 로컬에서 확인했다. **실제 Supabase와 배포 환경에서는 아직 확인하지 않았다.** 정한 내용은 DL-017~DL-020에 있다. 테이블의 기준은 `server/store/schema.sql`이다.
+**상태:** 구현했고, 2026-12-30에 로컬 코드를 실제 Supabase에 연결해 업로드, 커밋, 권한 거절, 삭제를 확인했다. **배포 환경에서는 아직 확인하지 않았다.** 정한 내용은 DL-017~DL-020에 있다. 테이블의 기준은 `server/store/schema.sql`이다.
 
 ## 1. 보기는 모두, 고치기는 만든 사람만
 
@@ -67,6 +67,8 @@ DATA_MODEL의 I1(불변), I2, I3, I6, I8, I9, I10을 트리거, 외래 키, 유�
 3. `npm run db:setup`을 실행한다. 테이블, 이미지 저장소, 예시 프로젝트를 만든다. 여러 번 실행해도 된다.
 4. Vercel의 Environment Variables에 같은 네 값을 넣고 다시 배포한다.
 
+**지역:** DB는 시드니(`ap-southeast-2`)에 있고, `vercel.json`의 `regions`도 시드니(`syd1`)로 맞췄다. 요청 하나가 DB를 3~18번 부르므로 둘이 멀면 느리다. 한국의 PC에서 시드니 DB를 직접 부르면 한 번에 약 0.2초, 커밋 하나에 약 8초가 걸렸다(2026-12-30). DB의 지역을 바꾸면 `regions`도 바꾼다.
+
 `npm run dev`는 이 값이 있어도 Supabase를 쓰지 않고 `.local/` 폴더의 DB를 쓴다. 시험하다가 공개된 데이터를 바꾸지 않기 위해서다.
 
 ## 7. 비용
@@ -82,4 +84,4 @@ DATA_MODEL의 I1(불변), I2, I3, I6, I8, I9, I10을 트리거, 외래 키, 유�
 
 ## 8. 테스트
 
-`tests/store`는 Node 안에서 도는 Postgres(PGlite)를 쓴다. 2026-12-30에 같은 테스트를 별도의 Postgres 19 서버와 실제 드라이버(`postgres`)로도 한 번 실행해 통과했다. 다시 하려면 비어 있는 로컬 서버를 `TEST_DATABASE_URL`로 지정한다(테이블을 모두 지운다). Supabase Storage는 흉내 낸 저장소로만 시험했다.
+`tests/store`는 Node 안에서 도는 Postgres(PGlite)를 쓴다. 2026-12-30에 같은 테스트를 별도의 Postgres 19 서버와 실제 드라이버(`postgres`)로도 한 번 실행해 통과했다. 다시 하려면 비어 있는 로컬 서버를 `TEST_DATABASE_URL`로 지정한다(테이블을 모두 지운다). 자동 테스트는 Supabase Storage를 흉내 낸 저장소로만 시험한다.
