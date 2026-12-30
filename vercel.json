@@ -4,6 +4,7 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "regions": ["syd1"],
+  "crons": [{ "path": "/api/keep-awake", "schedule": "0 3 */3 * *" }],
   "functions": {
     "api/*.ts": { "maxDuration": 60, "includeFiles": "{workflows,prompts,rubrics,server/mock-images}/**" }
   }
