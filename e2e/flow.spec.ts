@@ -10,10 +10,16 @@ const inspector = (page: Page) => page.getByLabel("Commit inspector");
 const review = (page: Page) => page.getByLabel("Review", { exact: true });
 const attempts = (page: Page) => page.getByRole("group", { name: "Attempts" }).getByRole("button");
 
-/** From the first screen: makes this browser's own copy of a sample and opens it. */
+/** Gives this browser its own copy of a sample and opens it. Visitors get one by changing something. */
 async function fork(page: Page, name: string) {
-  await page.getByRole("region", { name: "Featured projects" }).getByRole("button", { name: `Actions for ${name}` }).click();
-  await page.getByRole("menuitem", { name: "Fork" }).click();
+  await page.getByRole("button", { name: `Open ${name}` }).first().waitFor();
+  const id = await page.evaluate(async (wanted) => {
+    const call = async (call: string, args: object) =>
+      (await fetch("/api/store", { method: "POST", headers: { "X-Creative-Git-Key": localStorage.getItem("creative-git-key")! }, body: JSON.stringify({ call, args }) })).json();
+    const { projects } = await call("projects", {});
+    return (await call("fork", { projectId: projects.find((p: any) => p.name === wanted && p.byOwner).id })).project.id;
+  }, name);
+  await page.goto(`/#/${id}`);
   await expect(page.getByRole("button", { name: "Import image" })).toBeVisible();
 }
 
@@ -315,27 +321,77 @@ test("the project log downloads", async ({ page }) => {
   expect(log.commits).toHaveLength(5);
 });
 
-test("the first screen lists projects; someone else's opens for viewing only", async ({ page, browser }) => {
-  const url = page.url(); // this browser's fork
+test("looking around someone else's project copies nothing", async ({ page, browser }) => {
+  const url = page.url(); // this browser's own project
   await page.getByRole("button", { name: "All projects" }).click();
   await expect(page.getByRole("region", { name: "Your projects" }).getByRole("article")).toHaveCount(1);
-  await page.getByRole("button", { name: "Open 3D House" }).click();
+  await page.getByRole("button", { name: "Open 3D House" }).first().click();
   await expect(page.getByText("10 commits · 5 branches")).toBeVisible();
-  await expect(page.getByText("View only")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Import image" })).toHaveCount(0);
+  const original = page.url();
   await page.getByLabel("Branches and sessions").getByRole("button", { name: "bed" }).click();
   await expect(inspector(page)).toContainText("Headboard and blue blanket");
   await expect(inspector(page)).toContainText("Owner");
-  await expect(inspector(page).getByRole("button", { name: /Merge|Checkout|Create branch/ })).toHaveCount(0);
-  await page.getByRole("button", { name: "Fork to edit" }).click();
-  await expect(page.getByRole("button", { name: "Import image" })).toBeVisible();
-  await expect(page.getByText("10 commits · 5 branches")).toBeVisible();
+  await inspector(page).getByRole("button", { name: "Create branch here" }).click();
+  await page.keyboard.press("Escape");
+  expect(page.url()).toBe(original);
+  await expect(page.getByRole("button", { name: "Project actions" })).toHaveCount(0); // no rename or delete
+  await page.getByRole("button", { name: "All projects" }).click();
+  await expect(page.getByRole("region", { name: "Your projects" }).getByRole("article")).toHaveCount(1);
 
   const other = await (await browser.newContext()).newPage();
   await other.goto(url);
   await expect(other.getByText("5 commits · 3 branches")).toBeVisible();
-  await expect(other.getByText("View only")).toBeVisible();
+  await expect(other.getByText("원본은 바뀌지 않고")).toBeVisible();
   await other.context().close();
+});
+
+test("a visitor merges in the owner's project at once, in an own version", async ({ page }) => {
+  await page.getByRole("button", { name: "All projects" }).click();
+  await page.getByRole("button", { name: "Open Robot Character" }).first().click();
+  await expect(page.getByText(/9 commits/)).toBeVisible();
+  const original = page.url();
+  await page.getByLabel("Branches and sessions").getByRole("button", { name: "color" }).click();
+  const chosen = await inspector(page).getByRole("heading").innerText();
+  await inspector(page).getByRole("button", { name: "Merge into HEAD" }).click();
+  await expect(page.getByRole("heading", { name: "Creative Merge" })).toBeVisible();
+  await expect(page.getByLabel("Sources and request")).toContainText(chosen); // the same image, in the copy
+  await expect(page.getByLabel("Merge request")).toBeEnabled();
+  expect(page.url()).not.toContain(original.split("#/")[1]!);
+
+  await page.goto(original);
+  await expect(page.getByLabel("Branches and sessions")).toContainText("None"); // the original has no merge
+  await page.getByRole("button", { name: "Continue my version" }).click();
+  await expect(page.getByLabel("Branches and sessions").getByRole("button", { name: /draft/ })).toBeVisible();
+});
+
+test("an image added to the owner's project goes to an own version, also after a failed try", async ({ page }) => {
+  await page.getByRole("button", { name: "All projects" }).click();
+  await page.getByRole("button", { name: "Open 3D House" }).first().click();
+  await expect(page.getByText("10 commits · 5 branches")).toBeVisible();
+  const original = page.url();
+  let forks = 0;
+  await page.route("**/api/store", async (route) => {
+    const { call } = route.request().postDataJSON();
+    if (call === "fork") forks++;
+    if (call === "commitImage" && forks === 1 && !failed) {
+      failed = true;
+      return route.fulfill({ status: 500, json: { code: "server_error", message: "한 번 실패" } });
+    }
+    return route.continue();
+  });
+  let failed = false;
+  await page.getByRole("button", { name: "Import image" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.locator('input[type="file"]').setInputFiles(image("a1"));
+  await dialog.getByRole("button", { name: "Commit image" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("한 번 실패");
+  await dialog.getByRole("button", { name: "Commit image" }).click();
+  await expect(card(page, /a1, current HEAD/)).toBeVisible();
+  await expect(page.getByText("11 commits · 5 branches")).toBeVisible();
+  expect(forks).toBe(1);
+  expect(page.url()).not.toBe(original);
+  await page.goto(original);
+  await expect(page.getByText("10 commits · 5 branches")).toBeVisible();
 });
 
 test("a project is renamed and deleted from its menu", async ({ page }) => {

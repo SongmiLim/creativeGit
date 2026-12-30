@@ -56,6 +56,12 @@ export const nickname = {
   set: (name: string) => localStorage.setItem(NAME, name.trim()),
 };
 
+const COPIES = "creative-git-copies"; // project of someone else -> this browser's own version of it
+export const ownVersions = {
+  get: (projectId: string): string | undefined => JSON.parse(localStorage.getItem(COPIES) ?? "{}")[projectId],
+  set: (projectId: string, copyId: string) => localStorage.setItem(COPIES, JSON.stringify({ ...JSON.parse(localStorage.getItem(COPIES) ?? "{}"), [projectId]: copyId })),
+};
+
 // --- requests --------------------------------------------------------------------
 
 export async function request(path: string, init?: RequestInit): Promise<any> {

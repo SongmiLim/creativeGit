@@ -151,7 +151,7 @@ function Workspace({ session, setSession, repo, status, onBack, say, onError }: 
         <h1>Creative Merge</h1>
         <span className={`tag ${STATUS_TAG[session.status]}`}>{session.status}</span>
         <span className="spacer" />
-        <span className="hint">{!canEdit ? "View only" : readOnly ? "Read-only history" : "Saved automatically"}</span>
+        <span className="hint">{readOnly ? "Read-only history" : "Saved automatically"}</span>
         <button className="small ghost" onClick={() => exportSession(session.id, "md")}>↓ Markdown</button>
         <button className="small ghost" onClick={() => exportSession(session.id, "json")}>↓ JSON</button>
         {!readOnly && <button className="small ghost" disabled={busy} onClick={() => setModal("discard")}>Discard</button>}

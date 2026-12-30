@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "./api";
 import { CommitGraph } from "./components/CommitGraph";
 import { ContextMenu, type MenuItem } from "./components/ContextMenu";
 import { BranchDialog, ConfirmDialog, ImportDialog, MoveDialog, NicknameDialog, OwnerDialog, ProjectDialog } from "./components/dialogs";
 import { Home } from "./components/Home";
-import { nickname, signOutOwner } from "./store/client";
+import { nickname, ownVersions, signOutOwner } from "./store/client";
 import { checkoutTargets, Inspector, type CommitActions } from "./components/Inspector";
 import { Sidebar } from "./components/Sidebar";
 import { ImageBase } from "./components/ui";
@@ -27,6 +27,7 @@ const go = (projectId = "", sessionId?: string) => {
 
 type Modal = { kind: "branch"; commitId: string } | { kind: "import" | "project" | "move" | "nickname" | "owner"; thenMove?: boolean } | { kind: "rename" | "delete"; project: Project };
 type Toast = { text: string; isError: boolean };
+type OwnVersion = { sourceId: string; state: RepoState; ids: Map<string, string> }; // commit of the original -> of the copy
 
 export function App() {
   const [route, setRoute] = useState(readRoute);
@@ -39,6 +40,8 @@ export function App() {
   const [menu, setMenu] = useState<{ target: { commitId: string } | { branch: string } | { project: Project }; x: number; y: number } | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const [loadError, setLoadError] = useState("");
+  const started = useRef<OwnVersion | null>(null); // a new version whose first change has not succeeded yet
+  const copying = useRef(false);
 
   const say = useCallback((text: string, isError = false) => setToast({ text, isError }), []);
   const fail = useCallback((error: unknown) => say((error as Error).message, true), [say]);
@@ -112,16 +115,8 @@ export function App() {
     go(state.project.id);
     setModal(null);
   };
-  const fork = (project: Project) => {
-    say(`Copying ${project.name}…`);
-    return api.fork(project.id).then((state) => {
-      open(state);
-      say("Forked. This copy is yours to change.");
-    }, fail);
-  };
   const refresh = () => setRoute(readRoute());
   const projectMenu = (p: Project): MenuItem[] => [
-    { label: "⑂ Fork", onSelect: () => fork(p) },
     ...(p.mine ? [{ label: "✎ Rename", onSelect: () => setModal({ kind: "rename", project: p }) }] : []),
     ...(list?.isOwner && !p.mine
       ? [{ label: p.hidden ? "Show to everyone" : "Hide from everyone", onSelect: () => api.setHidden(p.id, !p.hidden).then(refresh, fail) }]
@@ -240,6 +235,7 @@ export function App() {
         </header>
         <Home
           list={list!}
+          hasMenu={(p) => projectMenu(p).length > 0}
           localCount={local.length}
           onOpen={go}
           onNew={() => setModal({ kind: "project" })}
@@ -255,20 +251,60 @@ export function App() {
   const projectId = repo.project.id;
   const canEdit = repo.project.mine;
   const projects: Project[] = list?.projects ?? [];
-  const actions: CommitActions = {
-    checkout: async (target) => {
-      try {
-        const state = await api.checkout(projectId, target);
-        show(state, state.head.commitId);
-        say(state.head.branch ? `Checked out ${state.head.branch}` : `Detached HEAD at ${short(state.head.commitId!)}`);
-      } catch (error) {
-        fail(error);
+  const ownId = canEdit ? undefined : projects.find((p) => p.mine && p.id === ownVersions.get(projectId))?.id;
+  const canChange = canEdit || !ownId;
+
+  /**
+   * Runs a change. In someone else's project it first makes this browser's own version, so the
+   * original never changes. `to` translates a commit id. If the change fails, the next try reuses the copy.
+   */
+  const change = async <T,>(work: (state: RepoState, to: (id: string) => string) => Promise<T>, done: string | ((result: T) => string)): Promise<T> => {
+    const text = (result: T) => (typeof done === "string" ? done : done(result));
+    if (canEdit) {
+      const result = await work(repo, (id) => id);
+      say(text(result));
+      return result;
+    }
+    if (copying.current) throw new Error("내 작업을 만드는 중입니다. 잠시만 기다려 주세요.");
+    copying.current = true;
+    try {
+      if (started.current?.sourceId !== projectId) {
+        say("원본은 그대로 두고 내 작업을 만드는 중입니다…");
+        const state = await api.fork(projectId);
+        ownVersions.set(projectId, state.project.id);
+        // Copies keep the order. Images tell whether the original changed since this page loaded it.
+        if (repo.commits.some((c, i) => c.assetId !== state.commits[i]?.assetId)) {
+          open(state);
+          throw new Error("그사이 원본이 바뀌었습니다. 최신 내용으로 내 작업을 만들었으니 다시 시도해 주세요.");
+        }
+        started.current = { sourceId: projectId, state, ids: new Map(repo.commits.map((c, i) => [c.id, state.commits[i]!.id])) };
       }
-    },
+      const { state, ids } = started.current!;
+      const result = await work(state, (id) => ids.get(id)!);
+      started.current = null;
+      say(`원본은 그대로 두고 내 작업으로 저장했습니다. ${text(result)}`);
+      return result;
+    } finally {
+      copying.current = false;
+    }
+  };
+  /** Shows a changed project, which may be the new version rather than the one on screen. */
+  const showChanged = (state: RepoState, select?: string | null) => {
+    show(state, select);
+    if (state.project.id !== projectId) go(state.project.id);
+  };
+
+  const actions: CommitActions = {
+    checkout: (target) => change(
+      ({ project }, to) => api.checkout(project.id, "commitId" in target ? { commitId: to(target.commitId) } : target),
+      (state) => (state.head.branch ? `Checked out ${state.head.branch}` : `Detached HEAD at ${short(state.head.commitId!)}`),
+    ).then((state) => showChanged(state, state.head.commitId), fail),
     branch: (commitId) => setModal({ kind: "branch", commitId }),
     merge: async (commitId) => {
       try {
-        go(projectId, (await api.startSession(projectId, commitId)).id);
+        if (canEdit) return go(projectId, (await api.startSession(projectId, commitId)).id);
+        const session = await change(({ project }, to) => api.startSession(project.id, to(commitId)), "");
+        go(session.projectId, session.id);
       } catch (error) {
         fail(error);
       }
@@ -288,19 +324,19 @@ export function App() {
       }, fail),
     };
   };
-  const commitMenu = (commitId: string): MenuItem[] => !canEdit ? [{ label: "⑂ Fork this project to edit", onSelect: () => fork(repo.project) }] : [
+  const commitMenu = (commitId: string): MenuItem[] => !canChange ? [{ label: "▶ Continue my version", onSelect: () => go(ownId) }] : [
     { label: "⑂ Merge into HEAD", disabled: commitId === repo.head.commitId, onSelect: () => actions.merge(commitId) },
     ...checkoutTargets(repo, commitId).map(({ label, target }) => ({ label: `↪ ${label}`, onSelect: () => actions.checkout(target) })),
     { label: "＋ Create branch here", onSelect: () => actions.branch(commitId) },
-    ...branchesAt(repo, commitId).map(archiveItem),
+    ...(canEdit ? branchesAt(repo, commitId).map(archiveItem) : []),
   ];
   const branchMenu = (name: string): MenuItem[] => {
-    if (!canEdit) return commitMenu("");
+    if (!canChange) return commitMenu("");
     const tip = repo.branches.find((b) => b.name === name)?.commitId;
     return [
       { label: `↪ Checkout ${name}`, disabled: name === repo.head.branch, onSelect: () => actions.checkout({ branch: name }) },
       { label: "＋ Create branch here", disabled: !tip, onSelect: () => actions.branch(tip!) },
-      archiveItem(name),
+      ...(canEdit ? [archiveItem(name)] : []),
     ];
   };
 
@@ -320,18 +356,17 @@ export function App() {
           ))}
           <option value="new">＋ New project…</option>
         </select>
-        <button className="small ghost" aria-label="Project actions" onClick={(event) => {
+        {projectMenu(repo.project).length > 0 && <button className="small ghost" aria-label="Project actions" onClick={(event) => {
           const { x, y } = menuPoint(event);
           setMenu({ target: { project: repo.project }, x, y });
-        }}>⋯</button>
+        }}>⋯</button>}
         <span className={`tag ${repo.head.branch ? "green" : "warn"}`}>
           {repo.head.branch ?? `detached @ ${short(repo.head.commitId!)}`}
         </span>
         <span className="spacer" />
         {me}
-        {!canEdit && <span className="tag">View only</span>}
-        {!canEdit && <button className="primary" onClick={() => fork(repo.project)}>⑂ Fork to edit</button>}
-        {canEdit && !route.sessionId && <button className="primary" onClick={actions.importImage}>＋ Import image</button>}
+        {!canChange && <button className="primary" onClick={() => go(ownId)}>▶ Continue my version</button>}
+        {canChange && !route.sessionId && <button className="primary" onClick={actions.importImage}>＋ Import image</button>}
       </header>
 
       {route.sessionId ? (
@@ -351,6 +386,7 @@ export function App() {
         <main className="workspace">
           <Sidebar
             repo={repo}
+            canChange={canChange}
             onCheckout={(branch) => (canEdit ? actions.checkout({ branch }) : setSelectedId(repo.branches.find((b) => b.name === branch)!.commitId))}
             onNewBranch={() => setModal({ kind: "branch", commitId: repo.head.commitId! })}
             onMenu={(branch, x, y) => setMenu({ target: { branch }, x, y })}
@@ -367,7 +403,7 @@ export function App() {
             onMenu={(commitId, x, y) => setMenu({ target: { commitId }, x, y })}
             onImport={actions.importImage}
           />
-          <Inspector repo={repo} commitId={selectedId} actions={actions} />
+          <Inspector repo={repo} canChange={canChange} commitId={selectedId} actions={actions} />
         </main>
       )}
 
@@ -387,9 +423,9 @@ export function App() {
           commitId={modal.commitId}
           onClose={() => setModal(null)}
           onCreate={async (name, checkout) => {
-            show(await api.createBranch(projectId, name, modal.commitId, checkout), modal.commitId);
+            const [state, commitId] = await change(async ({ project }, to) => [await api.createBranch(project.id, name, to(modal.commitId), checkout), to(modal.commitId)] as const, `Created ${name}`);
+            showChanged(state, commitId);
             setModal(null);
-            say(`Created ${name}`);
           }}
         />
       )}
@@ -398,10 +434,12 @@ export function App() {
           repo={repo}
           onClose={() => setModal(null)}
           onCommit={async (file, target) => {
-            const { state, commitId } = await api.commitImage(projectId, file, target);
-            show(state, commitId);
+            const { state, commitId } = await change(
+              ({ project }, to) => api.commitImage(project.id, file, { ...target, expectedTip: target.expectedTip && to(target.expectedTip) }),
+              (result) => `Committed to ${result.state.head.branch}`,
+            );
+            showChanged(state, commitId);
             setModal(null);
-            say(`Committed to ${state.head.branch}`);
           }}
         />
       )}
