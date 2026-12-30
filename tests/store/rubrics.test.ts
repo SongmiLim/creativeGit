@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { newId } from "../../server/store/db";
 import { installSchema } from "../../server/store/schema";
 import type { NewProposal } from "../../server/store/rubrics";
-import { ME, OWNER_KEY, result, setup, tips, visitor } from "./helpers";
+import { ME, OWNER, OWNER_KEY, result, setup, tips, visitor } from "./helpers";
 
 const NEW = { label: "빛 방향", definition: "빛의 방향이 그대로인가?", requirement: "soft" as const };
 
@@ -97,6 +97,46 @@ test("others can read the criteria but not change them, and a copy brings the cu
   await expect(repo.state(ME, projectId)).rejects.toMatchObject({ code: "not_found" });
 });
 
+test("the owner can add an accepted criterion for new projects; existing ones keep theirs", async () => {
+  const { merges, rubrics, copies, repo, sample, item, proposal: _ } = await start();
+  // The owner's own project, with one feedback.
+  const { project, branches } = await repo.state(OWNER, sample.id);
+  const session = await merges.start(OWNER, project.id, branches.find((b) => b.name === "material-study")!.commitId!);
+  await merges.update(OWNER, session.id, { userIntent: "x" });
+  const imported = await merges.importCandidate(OWNER, session.id, session.base.assetId);
+  await merges.begin(OWNER, session.id, { attemptId: newId(), mode: "revise", sourceAttemptId: imported.attempts[0]!.id, feedback: "그림자" });
+  const before = await rubrics.state(OWNER, project.id);
+  const starter = before.common[0]!.criteria;
+  expect(before).toMatchObject({ canEditCommon: true, common: [{ number: 1 }] });
+  const waiting = await copies.fork(visitor("early"), sample.id); // has no stored criteria yet
+
+  const feedbackIds = before.feedback.map((f) => f.id);
+  const [shape] = starter;
+  const items = [{ ...item, feedbackIds }, { ...item, feedbackIds, label: "형태 2", replaces: shape!.id }, { ...item, feedbackIds, label: "의자 팔걸이" }];
+  const { proposals } = await rubrics.addProposal(OWNER, project.id, { basedOn: 1, feedbackIds, groups: [], items, isMock: true, model: "m", config: null, actualPrompt: "p", error: null, durationMs: 5 });
+  const yes = { ...NEW, accepted: true, reason: "", common: true };
+  const after = await rubrics.decide(OWNER, project.id, proposals[0]!.id, [yes, { ...yes, label: "형태 2" }, { ...yes, label: "의자 팔걸이", common: false }], "Kim");
+  expect(after.versions[1]!.criteria).toHaveLength(starter.length + 2);
+  expect(after.common.map((v) => v.criteria.map((c) => c.label))).toEqual([starter.map((c) => c.label), ["형태 2", ...starter.slice(1).map((c) => c.label), NEW.label]]);
+
+  expect((await rubrics.state(visitor("early"), waiting)).versions[0]!.criteria, "made before the change").toEqual(starter);
+  const { project: fresh } = await repo.createProject(ME, "New one");
+  expect((await rubrics.state(ME, fresh.id)).versions).toMatchObject([{ number: 1, criteria: after.common[1]!.criteria, note: "공통 기준(v2)으로 시작" }]);
+
+  const edited = await rubrics.saveCommon(OWNER, project.id, 2, [NEW], "", "Kim");
+  expect(edited.common).toHaveLength(3);
+  expect((await rubrics.state(ME, fresh.id)).versions[0]!.criteria).toEqual(after.common[1]!.criteria);
+  await expect(rubrics.saveCommon(OWNER, project.id, 2, [NEW], "", "Kim")).rejects.toMatchObject({ code: "rubric_changed" });
+});
+
+test("a visitor cannot change the common criteria, and nothing is half saved", async () => {
+  const { rubrics, projectId, proposal, item } = await start();
+  const { proposals, common } = await rubrics.addProposal(ME, projectId, proposal([item]));
+  await expect(rubrics.decide(ME, projectId, proposals[0]!.id, [{ ...NEW, accepted: true, reason: "", common: true }], "Kim")).rejects.toMatchObject({ code: "owner_only" });
+  await expect(rubrics.saveCommon(ME, projectId, 1, [NEW], "", "Kim")).rejects.toMatchObject({ code: "owner_only" });
+  expect(await rubrics.state(ME, projectId)).toMatchObject({ canEditCommon: false, common, versions: [{ number: 1 }], proposals: [{ decisions: null }] });
+});
+
 test("requests are checked before they reach the store", async () => {
   const { handle, projectId } = await start();
   const send = async (call: string, args: object) => (await handle(new Request("http://x/api/store", { method: "POST", headers: { "X-Creative-Git-Key": OWNER_KEY }, body: JSON.stringify({ call, args: { projectId, ...args } }) }))).status;
@@ -109,8 +149,8 @@ test("requests are checked before they reach the store", async () => {
 
 test("a database from before this feature gets the new tables and keeps its projects", async () => {
   const { db, rubrics, repo, demo } = await setup();
-  await db.script("drop table proposals, rubrics cascade");
-  expect(await installSchema(db)).toEqual(["schema-rubrics.sql"]);
+  await db.script("drop table proposals, rubrics, common_rubrics cascade");
+  expect(await installSchema(db)).toEqual(["schema-rubrics.sql", "schema-common.sql"]);
   expect(await installSchema(db)).toEqual([]);
   expect((await repo.state(ME, demo.project.id)).commits).toEqual(demo.commits);
   const starter = JSON.parse(readFileSync("rubrics/starter-v1.json", "utf8")).criteria;

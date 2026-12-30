@@ -134,12 +134,13 @@ export type ProposalItem = {
   requirement: "hard" | "soft";
   reason: string;
   replaces: string | null; // id of the criterion it would replace
+  common?: boolean; // the AI thinks it fits any project; missing on proposals from before 2026-12-31
   feedbackIds: string[]; // the evidence
 };
 /** Feedback about the same kind of problem, as sorted by the AI. */
 export type FeedbackGroup = { problem: string; feedbackIds: string[]; coveredBy: string | null }; // id of a criterion that catches it
 /** The person's answer to one item. The wording may differ from the proposal. */
-export type Decision = { accepted: boolean; label: string; definition: string; requirement: "hard" | "soft"; reason: string };
+export type Decision = { accepted: boolean; label: string; definition: string; requirement: "hard" | "soft"; reason: string; common?: boolean }; // common: also for new projects
 export type Proposal = {
   id: string;
   basedOn: number;
@@ -170,6 +171,8 @@ export type FeedbackEntry = {
 export type RubricState = {
   mine: boolean;
   versions: RubricVersion[]; // oldest first; the last one is in use
+  common: RubricVersion[]; // what new projects start with, oldest first
+  canEditCommon: boolean; // the site owner
   proposals: Proposal[];
   feedback: FeedbackEntry[];
   checks: Record<string, Record<Verdict, number>>; // by criterion id

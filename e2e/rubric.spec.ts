@@ -33,6 +33,8 @@ test("criteria: check a result, get a proposal from the feedback, decide, and se
   await page.screenshot({ path: "test-results/rubric.png" });
   await proposal.getByLabel("제안 1 이름").fill("빛 방향");
   await proposal.getByRole("button", { name: "채택" }).click();
+  await expect(proposal.getByText("공통 추천")).toBeVisible();
+  await expect(proposal.getByRole("checkbox")).toHaveCount(0); // only for the owner
   await proposal.getByRole("button", { name: "결정 저장하기" }).click();
   await expect(page.getByLabel("지금 기준")).toContainText("빛 방향");
   await expect(page.locator(".merge-head")).toContainText("v2");
@@ -93,4 +95,46 @@ test("five new feedbacks bring a hint, which goes away after asking for proposal
   await expect(page.getByRole("form", { name: "AI 제안" })).toBeVisible();
   await expect(page.getByText("기준을 제안받기 좋은 때입니다")).toHaveCount(0);
   await expect(page.getByRole("group", { name: "문제별 묶음" })).toContainText("5건");
+});
+
+test("the owner puts an accepted criterion into the common ones, and a new project starts with it", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Robot Character 열기" }).first().waitFor();
+  const id = await page.evaluate(async (key) => {
+    localStorage.setItem("creative-git-key", key);
+    const call = async (call: string, args: object) =>
+      (await fetch("/api/store", { method: "POST", headers: { "X-Creative-Git-Key": key }, body: JSON.stringify({ call, args }) })).json();
+    const { projects } = await call("projects", {});
+    const project = await call("project", { projectId: projects.find((p: any) => p.name === "Robot Character" && p.byOwner).id });
+    const projectId = project.project.id;
+    const session = await call("startSession", { projectId, incomingCommitId: project.branches.find((b: any) => b.name === "head").commitId });
+    await call("updateSession", { sessionId: session.id, userIntent: "합쳐 줘" });
+    const imported = await call("importCandidate", { sessionId: session.id, assetId: session.base.assetId });
+    const attemptId = crypto.randomUUID().replaceAll("-", "");
+    await call("begin", { sessionId: session.id, attemptId, mode: "revise", sourceAttemptId: imported.attempts[0].id, feedback: "없던 그림자가 생겼어", author: "Owner" });
+    await call("cancelAttempt", { sessionId: session.id, attemptId });
+    return projectId;
+  }, "e2e-owner-key-".padEnd(43, "0"));
+  await page.goto(`/#/${id}/rubric`);
+  await page.reload();
+  await page.getByRole("button", { name: /기준 제안받기/ }).click();
+  const proposal = page.getByRole("form", { name: "AI 제안" });
+  await proposal.getByRole("button", { name: "채택" }).click();
+  await proposal.getByRole("checkbox", { name: /공통 기준에도 추가/ }).check();
+  await page.screenshot({ path: "test-results/common.png" });
+  await proposal.getByRole("button", { name: "결정 저장하기" }).click();
+  await expect(page.getByRole("status")).toContainText("공통 기준에도 추가해");
+  await page.getByText(/^공통 기준 7개/).click();
+  await expect(page.locator(".common")).toContainText("빛 방향 유지");
+  await expect(page.getByRole("button", { name: "공통 기준 고치기" })).toBeVisible();
+  await page.screenshot({ path: "test-results/common-list.png" });
+  const labels = await page.evaluate(async () => {
+    const call = async (call: string, args: object) =>
+      (await fetch("/api/store", { method: "POST", headers: { "X-Creative-Git-Key": localStorage.getItem("creative-git-key")! }, body: JSON.stringify({ call, args }) })).json();
+    const made = await call("createProject", { name: "Fresh" });
+    const { versions } = await call("rubric", { projectId: made.project.id });
+    await call("deleteProject", { projectId: made.project.id });
+    return versions.at(-1).criteria.map((c: any) => c.label);
+  });
+  expect(labels).toContain("빛 방향 유지");
 });
