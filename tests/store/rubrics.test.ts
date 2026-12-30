@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { newId } from "../../server/store/db";
 import { installSchema } from "../../server/store/schema";
+import { usesToday } from "../../server/store/usage";
 import type { NewProposal } from "../../server/store/rubrics";
 import type { UsedCriterion } from "../../server/types";
 import { ME, OWNER, OWNER_KEY, result, setup, tips, visitor } from "./helpers";
@@ -162,6 +163,13 @@ test("requests are checked before they reach the store", async () => {
   expect(await send("addPersonal", { text: "x", author: "a", feedbackId: "x" })).toBe(400);
   expect(await send("addProposal", { proposal: { basedOn: 1, feedbackIds: ["x"], groups: [], items: [], isMock: true } })).toBe(400);
   expect(await send("decideProposal", { proposalId: newId(), decisions: [{ ...NEW, reason: "" }], author: "a" })).toBe(400);
+});
+
+test("today's images are counted by model", async () => {
+  const { db } = await start();
+  expect([await usesToday(db)("mock"), await usesToday(db)("other")]).toEqual([2, 0]);
+  await db.transaction((tx) => tx.query("update attempts set created_at = now() - interval '25 hours'"));
+  expect(await usesToday(db)("mock")).toBe(0);
 });
 
 test("a database from before this feature gets the new tables and keeps its projects", async () => {

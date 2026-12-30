@@ -10,7 +10,8 @@ export type Workflow = {
   description?: string;
   inputMaxSide: number; // the browser shrinks input images to this many pixels
   planner: StepSpec | null;
-  generator: StepSpec;
+  // `preferred` models are used first, best one first, up to `perDay` images a day for the whole site.
+  generator: StepSpec & { preferred?: { model: string; perDay: number }[] };
   evaluator: StepSpec | null;
   prompt: string;
   rubric: string | null;
@@ -85,6 +86,8 @@ export function loadConfig(root: string, version: string): MergeConfig {
     if (workflow[step] == null && step !== "generator") workflow[step] = null;
     else if (typeof workflow[step]?.adapter !== "string") throw configError(`${where}: "${step}" needs an "adapter"`);
   }
+  const { preferred = [] } = workflow.generator;
+  if (!Array.isArray(preferred) || preferred.some((p) => typeof p?.model !== "string" || !Number.isInteger(p.perDay))) throw configError(`${where}: "preferred" needs a "model" and "perDay"`);
   if (!Number.isInteger(workflow.inputMaxSide) || workflow.inputMaxSide < 64 || workflow.inputMaxSide > 1024) {
     throw configError(`${where}: "inputMaxSide" must be a whole number from 64 to 1024`);
   }

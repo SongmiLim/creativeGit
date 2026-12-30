@@ -2,13 +2,14 @@ import { createHandlers } from "./handlers.js";
 import { createStore, storeUnavailable } from "./store/handler.js";
 import { supabaseImages } from "./store/images.js";
 import { postgresDatabase } from "./store/postgres.js";
-
-export const handlers = createHandlers();
+import { usesToday } from "./store/usage.js";
 
 const { DATABASE_URL, SUPABASE_URL, SUPABASE_SECRET_KEY, OWNER_KEY } = process.env;
+const db = DATABASE_URL ? postgresDatabase(DATABASE_URL) : null;
+export const handlers = createHandlers({ usesToday: db ? usesToday(db) : undefined });
 export const store =
-  DATABASE_URL && SUPABASE_URL && SUPABASE_SECRET_KEY
-    ? createStore({ db: postgresDatabase(DATABASE_URL), images: supabaseImages(SUPABASE_URL, SUPABASE_SECRET_KEY), ownerKey: OWNER_KEY }).handle
+  db && SUPABASE_URL && SUPABASE_SECRET_KEY
+    ? createStore({ db, images: supabaseImages(SUPABASE_URL, SUPABASE_SECRET_KEY), ownerKey: OWNER_KEY }).handle
     : storeUnavailable;
 
 /** Reads the project list once, so the database counts as used. Changes nothing and tells callers nothing. */

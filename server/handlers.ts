@@ -3,7 +3,7 @@
 import { cloudflareGenerator } from "./adapters/cloudflare.js";
 import { cloudflareProposer } from "./adapters/cloudflareText.js";
 import { mockAdapters } from "./adapters/mock.js";
-import { type Base, type Criterion, loadConfig, loadProposalConfig } from "./config.js";
+import { type Base, type Criterion, loadConfig, loadProposalConfig, type MergeConfig } from "./config.js";
 import { type Adapters, checkAdapters, type InputImage, type MergeRequest, type Plan, runEvaluation, runMerge } from "./engine.js";
 import { badRequest, configError, ServerError } from "./errors.js";
 import { MemoryLimiter, type UsageLimiter } from "./limits.js";
@@ -11,7 +11,7 @@ import { type ProposalInput, type Proposer, runProposal } from "./propose.js";
 
 type Env = Record<string, string | undefined>;
 export type Mode = "mock" | "live";
-type Options = { root?: string; env?: Env; adapters?: Partial<Adapters>; proposers?: Record<string, Proposer>; limiter?: UsageLimiter; mockDelayMs?: number };
+type Options = { root?: string; env?: Env; adapters?: Partial<Adapters>; proposers?: Record<string, Proposer>; limiter?: UsageLimiter; mockDelayMs?: number; usesToday?: (model: string) => Promise<number> };
 
 const MAX_TEXT = 4000;
 const MAX_BODY = 4_000_000; // Vercel rejects bodies and responses above 4.5 MB
@@ -22,7 +22,7 @@ function limit(env: Env, name: string, fallback: number): number {
   return Number.isInteger(value) && value >= 0 ? value : fallback;
 }
 
-export function createHandlers({ root = process.cwd(), env = process.env, adapters: extra, proposers: extraProposers, limiter, mockDelayMs = 900 }: Options = {}) {
+export function createHandlers({ root = process.cwd(), env = process.env, adapters: extra, proposers: extraProposers, limiter, mockDelayMs = 900, usesToday = async () => 0 }: Options = {}) {
   // Register adapters here. Workflow files choose among them by name.
   const mock = mockAdapters(root, mockDelayMs);
   const { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: token } = env;
@@ -55,6 +55,29 @@ export function createHandlers({ root = process.cwd(), env = process.env, adapte
     if (refusal) throw new ServerError(429, "daily_limit", refusal);
   };
 
+  /**
+   * The better models first, each until its images for the day are used up. A busy model has not run
+   * and costs nothing, so the next one may take over. No other failure is ever repeated.
+   */
+  const reserved = new Map<string, number>(); // by day and model; the records of the site only know finished images
+  const runBest = async (settings: MergeConfig, request: MergeRequest) => {
+    const { generator } = settings.workflow;
+    for (const { model, perDay } of generator.preferred ?? []) {
+      const key = `${new Date().toISOString().slice(0, 10)} ${model}`;
+      const recorded = await usesToday(model).catch(() => perDay); // unknown: do not risk the day's allowance
+      const taken = reserved.get(key) ?? 0;
+      if (Math.max(recorded, taken) >= perDay) continue;
+      reserved.set(key, taken + 1);
+      try {
+        return await runMerge(adapters, { ...settings, workflow: { ...settings.workflow, generator: { ...generator, parameters: { ...generator.parameters, model } } } }, request);
+      } catch (error) {
+        if (!(error instanceof ServerError) || error.code !== "busy") throw error;
+        reserved.set(key, (reserved.get(key) ?? 1) - 1);
+      }
+    }
+    return runMerge(adapters, settings, request);
+  };
+
   return {
     status: route(async () => {
       const describe = (mode: Mode) => {
@@ -70,7 +93,7 @@ export function createHandlers({ root = process.cwd(), env = process.env, adapte
       const settings = config(fields.mode);
       const mergeRequest = parseRequest(fields, images, settings.workflow.inputMaxSide);
       if (fields.mode === "live") await takeCall(request);
-      const { image, ...rest } = await runMerge(adapters, settings, mergeRequest);
+      const { image, ...rest } = await runBest(settings, mergeRequest);
       const data = Buffer.from(image.data).toString("base64");
       if (data.length > MAX_BODY) throw new ServerError(502, "too_large", "The generated image is too large to send back. Lower maxSide in the workflow.");
       return { ...rest, image: data, model: image.model, isMock: image.isMock, seed: image.seed, cost: image.cost, config: settings };

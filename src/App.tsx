@@ -227,7 +227,7 @@ export function App() {
       {menu && "download" in menu.target && <ContextMenu x={menu.x} y={menu.y} onClose={closeMenu} items={downloads} />}
       <span>{left}</span>
       <span className="spacer" />
-      {status && <span>{status.live ? `AI 사용 가능 · ${status.live.model.split("/").pop()}` : "데모 모드 · AI를 쓰지 않음"}</span>}
+      {status && <span>{status.live ? "AI 사용 가능" : "데모 모드 · AI를 쓰지 않음"}</span>}
     </footer>
   );
 

@@ -6,6 +6,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { cloudflareGenerator, outputSize } from "../server/adapters/cloudflare";
 import { DEMO_PAIR } from "../server/demoPair";
 import type { Adapters, MergeRequest } from "../server/engine";
+import { ServerError } from "../server/errors";
 import { createHandlers } from "../server/handlers";
 import { MemoryLimiter } from "../server/limits";
 import { pngBytes } from "./store/helpers";
@@ -22,7 +23,7 @@ function request({ mode = "live", intent = "keep {{plan}} text", base, feedback 
 }
 
 /** Server with a test workflow in live mode and a generator that calls no provider. */
-function fakeServer(workflow: object = {}, env: Record<string, string> = {}, error?: Error) {
+function fakeServer(workflow: object = {}, env: Record<string, string> = {}, error?: Error, usesToday?: (model: string) => Promise<number>) {
   const root = mkdtempSync(join(tmpdir(), "creative-git-config-"));
   for (const name of ["workflows", "prompts", "rubrics"]) cpSync(name, join(root, name), { recursive: true });
   writeFileSync(join(root, "prompts/passthrough-v0/initial.md"), "{{intent}} | {{plan}}\n");
@@ -41,7 +42,7 @@ function fakeServer(workflow: object = {}, env: Record<string, string> = {}, err
       },
     },
   };
-  return { calls, ...createHandlers({ root, adapters, env: { CREATIVE_GIT_LIVE_WORKFLOW: "test-v1", ...env } }) };
+  return { calls, ...createHandlers({ root, adapters, usesToday, env: { CREATIVE_GIT_LIVE_WORKFLOW: "test-v1", ...env } }) };
 }
 
 test("mock data matches the demo images", () => {
@@ -129,6 +130,28 @@ test.each<[string, Body]>([
   const server = fakeServer();
   expect((await server.merge(request(body))).status).toBe(400);
   expect(server.calls).toEqual([]);
+});
+
+test("the better model comes first until its share of the day is used, and only a busy one is replaced", async () => {
+  const generator = { adapter: "fake", preferred: [{ model: "best", perDay: 2 }], parameters: { model: "usual", size: 1 } };
+  const models = (calls: unknown[]) => calls.map((c: any) => c[2].model);
+  const server = fakeServer({ generator });
+  for (let i = 0; i < 3; i++) expect((await server.merge(request())).status).toBe(200);
+  expect(models(server.calls)).toEqual(["best", "best", "usual"]);
+
+  const known = fakeServer({ generator }, {}, undefined, async () => 2); // a new server that finds two in the records
+  const body: any = await (await known.merge(request())).json();
+  expect([models(known.calls), body.parameters]).toEqual([["usual"], { model: "usual", size: 1 }]);
+  const unknown = fakeServer({ generator }, {}, undefined, async () => { throw new Error("no database"); });
+  await unknown.merge(request());
+  expect(models(unknown.calls)).toEqual(["usual"]);
+
+  const busy = fakeServer({ generator }, {}, new ServerError(502, "busy", "busy"));
+  await busy.merge(request());
+  expect(models(busy.calls)).toEqual(["best", "usual"]);
+  const broken = fakeServer({ generator }, {}, new ServerError(502, "timeout", "late"));
+  expect((await broken.merge(request())).status).toBe(502);
+  expect(models(broken.calls)).toEqual(["best"]);
 });
 
 test("other websites are blocked", async () => {
