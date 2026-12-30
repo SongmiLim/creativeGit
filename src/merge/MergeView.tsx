@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { Base } from "../../server/config";
 import { DEMO_PAIR } from "../../server/demoPair";
 import { api, exportSession, type GenerateRequest } from "../api";
 import { ConfirmDialog } from "../components/dialogs";
@@ -47,11 +48,19 @@ const MODE_LABEL = { initial: "만들기", regenerate: "다시 만들기", revis
 const ATTEMPT_LABEL = { running: "만드는 중", succeeded: "완료", failed: "실패", cancelled: "취소됨" };
 const STATUS_TAG = { draft: "", running: "warn", review: "warn", error: "red", approved: "green", cancelled: "" };
 
+const BASES: { value: Base; label: string; hint: string }[] = [
+  { value: "A", label: "A에서 바꾸기", hint: "A를 그대로 두고 요청한 것만 바꿉니다." },
+  { value: "B", label: "B에서 바꾸기", hint: "B를 그대로 두고 요청한 것만 바꿉니다." },
+  { value: "mix", label: "둘을 섞기", hint: "두 이미지의 특징을 섞어 새로 만듭니다." },
+];
+const baseOf = (a: Attempt | undefined) => (a?.parameters?.base as Base | undefined) ?? "A";
+
 function Workspace({ session, setSession, repo, status, onBack, onManageRubric, say, onError }: Props & { session: Session; setSession: (s: Session) => void }) {
   const [viewId, setViewId] = useState(session.selectedAttemptId);
   const [compare, setCompare] = useState<"none" | "A" | "B">("none");
   const [rubric, setRubric] = useState<RubricState | null>(null);
   useEffect(() => void api.rubric(session.projectId).then(setRubric, onError), [session.projectId, session.attempts.length, onError]);
+  const [base, setBase] = useState<Base>(() => baseOf(session.attempts.findLast((a) => a.mode !== "import")));
   const [pending, setPending] = useState(false);
   const [modal, setModal] = useState<"approve" | "discard" | null>(null);
   const [zoomed, setZoomed] = useState<{ assetId: string; title: string } | null>(null);
@@ -118,11 +127,12 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
     act(async () => {
       if (!use) throw new Error("AI를 쓸 수 있는지 확인하는 중입니다. 잠시 후 다시 시도해 주세요.");
       if (request.mode !== "regenerate") await intent.flush();
-      return api.generate(session.id, { ...request, engine: use });
+      return api.generate(session.id, { ...request, base, engine: use });
     }, true);
   const repeat = (source: Attempt) => start({ mode: "regenerate", sourceAttemptId: source.id });
-  // Repeating uses the recorded request, so an edited one has to start over from A and B.
-  const requestChanged = (a: Attempt) => intent.value.trim() !== "" && intent.value.trim() !== a.userIntent.trim();
+  // Repeating uses the recorded request and base, so changed ones have to start over from A and B.
+  const requestChanged = (a: Attempt) => intent.value.trim() !== "" && (intent.value.trim() !== a.userIntent.trim() || base !== baseOf(a));
+  const earlierFeedback = session.attempts.flatMap((a) => a.feedback).filter((f) => f.type !== "judgment" && f.type !== "check").length;
   const importFile = (file: File | undefined) => {
     if (!file) return;
     const problem = fileProblem(file);
@@ -165,6 +175,15 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
       <section className="panel" aria-label="합칠 이미지와 요청문">
         {source("A", session.base)}
         {source("B", session.incoming)}
+        {!readOnly && (
+          <div role="group" aria-labelledby="base-title" className="bases">
+            <b id="base-title">무엇을 바탕으로 할까요?</b>
+            <div className="segmented">
+              {BASES.map(({ value, label }) => <button key={value} className="small" aria-pressed={base === value} disabled={busy} onClick={() => setBase(value)}>{label}</button>)}
+            </div>
+            <p className="hint">{BASES.find((b) => b.value === base)!.hint}</p>
+          </div>
+        )}
         <label>
           요청문
           <textarea
@@ -192,7 +211,7 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
                   : "AI를 쓸 수 있는지 확인하는 중입니다…"}
               </p>
             )}
-            <button className="primary" disabled={busy || !engine || !intent.value.trim()} onClick={() => start({ mode: "initial" })}>✧ {session.attempts.length > 0 ? "A와 B에서 새로 만들기" : "만들기"}</button>
+            <button className="primary" disabled={busy || !engine || !intent.value.trim()} onClick={() => start({ mode: "initial" })}>✧ {session.attempts.length > 0 ? "피드백 없이 새로 만들기" : "만들기"}</button>
             <button disabled={busy} onClick={() => fileInput.current?.click()}>＋ 다른 이미지 가져오기</button>
             <input
               ref={fileInput}
@@ -301,9 +320,10 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
             saveNote={(note) => api.saveNote(session.id, view.id, note)}
             onJudge={(criterionId, judgment) => act(() => api.judge(session.id, view.id, criterionId, judgment))}
             requestChanged={requestChanged(view)}
-            onRegenerate={(feedback, feedbackType) =>
-              feedback ? start({ mode: "revise", sourceAttemptId: view.id, feedback, feedbackType })
-                : requestChanged(view) ? start({ mode: "initial" })
+            earlierFeedback={earlierFeedback}
+            onRegenerate={(feedback, feedbackType, continueFrom) =>
+              feedback ? start({ mode: "revise", sourceAttemptId: view.id, feedback, feedbackType, continueFrom })
+                : requestChanged(view) ? start(earlierFeedback ? { mode: "revise", sourceAttemptId: view.id } : { mode: "initial" })
                   : repeat(view)}
             onApprove={() => setModal("approve")}
           />
@@ -352,7 +372,7 @@ function AttemptRecord({ attempt: a, numberOf, session }: { attempt: Attempt; nu
       <dl>
         <dt>요청문</dt>
         <dd>{a.userIntent || "—"}</dd>
-        {a.parentAttemptId && <><dt>바탕</dt><dd>{numberOf(a.parentAttemptId)}번 결과</dd></>}
+        {a.mode !== "import" && <><dt>바탕</dt><dd>{a.parentAttemptId ? `${numberOf(a.parentAttemptId)}번 결과에서 이어서` : BASES.find((b) => b.value === baseOf(a))!.label}</dd></>}
         {a.repeatedAttemptId && <><dt>반복</dt><dd>{numberOf(a.repeatedAttemptId)}번과 같은 조건</dd></>}
         {used.length > 0 && <><dt>피드백</dt><dd>{used.map((f) => f.text).join("\n")}</dd></>}
         {a.actualPrompt && <><dt>보낸 지시문</dt><dd className="pre">{a.actualPrompt}</dd></>}

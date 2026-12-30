@@ -3,7 +3,7 @@
 import { cloudflareGenerator } from "./adapters/cloudflare.js";
 import { cloudflareProposer } from "./adapters/cloudflareText.js";
 import { mockAdapters } from "./adapters/mock.js";
-import { type Criterion, loadConfig, loadProposalConfig } from "./config.js";
+import { type Base, type Criterion, loadConfig, loadProposalConfig } from "./config.js";
 import { type Adapters, checkAdapters, type InputImage, type MergeRequest, type Plan, runEvaluation, runMerge } from "./engine.js";
 import { badRequest, configError, ServerError } from "./errors.js";
 import { MemoryLimiter, type UsageLimiter } from "./limits.js";
@@ -33,7 +33,7 @@ export function createHandlers({ root = process.cwd(), env = process.env, adapte
   };
   const proposers: Record<string, Proposer> = { mock: mock.proposer, ...(account && token && { cloudflare: cloudflareProposer(account, token) }), ...extraProposers };
   const proposals: Record<Mode, string> = { mock: "propose-mock-v0", live: "propose-v0" };
-  const workflows: Record<Mode, string> = { mock: "mock-v0", live: env.CREATIVE_GIT_LIVE_WORKFLOW || "baseline-v0" };
+  const workflows: Record<Mode, string> = { mock: "mock-v0", live: env.CREATIVE_GIT_LIVE_WORKFLOW || "baseline-v1" };
   const dailyTotal = limit(env, "AI_DAILY_LIMIT", 60);
   const usage = limiter ?? new MemoryLimiter(dailyTotal, limit(env, "AI_DAILY_LIMIT_PER_VISITOR", 10));
   const liveEnabled = dailyTotal > 0 && Boolean((account && token) || extra?.generator);
@@ -64,7 +64,7 @@ export function createHandlers({ root = process.cwd(), env = process.env, adapte
       return { mock: describe("mock"), live: liveEnabled ? describe("live") : null };
     }),
 
-    /** [plan] -> generate. With feedback, the workflow's revise prompt is used. */
+    /** [plan] -> generate. The prompt depends on the base, the feedback and whether a candidate is sent. */
     merge: route(async (request) => {
       const { fields, images } = await readForm(request);
       const settings = config(fields.mode);
@@ -170,13 +170,15 @@ function parseProposal({ criteria, feedback, rejected = [] }: Fields): ProposalI
 }
 
 function parseRequest(fields: Fields, images: InputImage[], maxSide: number): MergeRequest {
-  const { intent, feedback = [], sequence = 0 } = fields;
+  const { intent, base = "A", feedback = [], sequence = 0 } = fields;
   if (typeof intent !== "string" || !intent.trim() || intent.length > MAX_TEXT) throw badRequest("A와 B를 어떻게 합칠지 적어 주세요.");
   if (!Array.isArray(feedback) || feedback.length > 20 || feedback.some((f) => typeof f !== "string" || f.length > MAX_TEXT)) throw badRequest("The feedback is not valid.");
+  if (base !== "A" && base !== "B" && base !== "mix") throw badRequest("Unknown base.");
   const roles = images.map((image) => image.role).join();
-  if (roles !== "A,B" && roles !== "A,B,candidate") throw badRequest("A and B are required.");
+  const originals = base === "B" ? "B,A" : "A,B"; // the base comes first
+  if (roles !== originals && roles !== `${originals},candidate`) throw badRequest("A and B are required.");
   if (images.some(({ width, height }) => !width || !height || Math.max(width, height) > maxSide)) {
     throw badRequest(`Input images can be up to ${maxSide} pixels per side.`);
   }
-  return { intent: intent.trim(), feedback, images, sequence: Number(sequence) || 0 };
+  return { intent: intent.trim(), base: base as Base, feedback, images, sequence: Number(sequence) || 0 };
 }

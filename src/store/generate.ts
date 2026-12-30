@@ -60,7 +60,7 @@ export function generate(sessionId: string, { engine, ...request }: GenerateRequ
 }
 
 async function run(
-  { inputAssetIds, userIntent, feedback, sequence, session }: Job, engine: Mode, attemptId: string,
+  { base, inputAssetIds, userIntent, feedback, sequence, session }: Job, engine: Mode, attemptId: string,
   client: EngineClient, decode: Decoder, readImage: (projectId: string, assetId: string) => Promise<Blob>,
 ): Promise<void> {
   const { id: sessionId, projectId } = session;
@@ -79,9 +79,9 @@ async function run(
   try {
     const info = (await client.status())[engine];
     if (!info) throw new AppError("live_unavailable", "지금은 이 사이트에서 AI를 쓸 수 없습니다. 페이지를 새로고침해 주세요.");
-    const roles = ["A", "B", "candidate"] as const;
+    const roles = base === "B" ? (["B", "A", "candidate"] as const) : (["A", "B", "candidate"] as const);
     const images = await Promise.all(inputAssetIds.map(async (id, i) => shrink(roles[i]!, id, await readImage(projectId, id), info.inputMaxSide)));
-    const input = { mode: engine, intent: userIntent, feedback, sequence, images };
+    const input = { mode: engine, intent: userIntent, base, feedback, sequence, images };
     const { image, prompt, ...result } = await client.merge(input);
     const asset = await prepareAsset(image, decode);
     await uploadAsset(projectId, asset);

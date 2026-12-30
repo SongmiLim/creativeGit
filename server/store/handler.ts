@@ -154,6 +154,7 @@ export function createStore({ db, images, ownerKey, dailyProjects = 30, starter 
     abandon: (who, a) => merges.abandon(who, a.id("sessionId")),
     begin: (who, a) => merges.begin(who, a.id("sessionId"), {
       attemptId: a.id("attemptId"), mode: a.one("mode", ["initial", "regenerate", "revise"]), sourceAttemptId: a.maybe("sourceAttemptId", a.id),
+      base: a.maybe("base", (n) => a.one(n, ["A", "B", "mix"])), continueFrom: a.maybe("continueFrom", a.flag),
       feedback: a.maybe("feedback", a.text), feedbackType: a.maybe("feedbackType", (n) => a.one(n, ["correction", "preference", "new_requirement"])), author: a.maybe("author", a.text),
     }),
     record: (who, a) => merges.record(who, a.id("sessionId"), a.id("attemptId"), outcome(a.object("outcome")), a.maybe("finalStatus", (n) => a.one(n, ["succeeded", "failed"]))),

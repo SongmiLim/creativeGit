@@ -1,0 +1,13 @@
+{
+  "version": "baseline-v1",
+  "description": "Like baseline-v0, but the person chooses what to start from (A, B or a mix), and regenerating starts from A and B again with all earlier feedback. No plan, no AI evaluation.",
+  "inputMaxSide": 496,
+  "planner": null,
+  "generator": {
+    "adapter": "cloudflare",
+    "parameters": { "model": "@cf/black-forest-labs/flux-2-klein-4b", "maxSide": 1024 }
+  },
+  "evaluator": null,
+  "prompt": "baseline-v1",
+  "rubric": null
+}

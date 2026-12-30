@@ -48,12 +48,12 @@ I4는 구현하지 않은 규칙이라 뺐고, 번호는 다시 쓰지 않는다
 |---|---|
 | `userIntent` | 그 순간의 요청문. 나중에 세션의 글을 고쳐도 변하지 않는다 |
 | `inputAssetIds` | 엔진에 준 이미지의 원본, 순서대로. 실제로는 `config.workflow.inputMaxSide`로 줄여 보낸다 |
-| `parentAttemptId` | Revise의 시작 후보 |
+| `parentAttemptId` | 이어서 고친 후보. 비어 있으면 A와 B에서 만들었다 |
 | `repeatedAttemptId` | Regenerate가 반복한 시도 |
 | `usedFeedbackIds` | 이 시도에 반영하도록 넘긴 피드백 |
 | `config` | workflow, 프롬프트, Rubric의 **전체 내용** |
 | `actualPrompt` | 실제로 만들어진 지시문 |
-| `model`, `parameters`, `seed`, `isMock` | 무엇이 만들었나 |
+| `model`, `parameters`, `seed`, `isMock` | 무엇이 만들었나. `parameters.base`는 사용자가 고른 바탕(`A`, `B`, `mix`)이고, 2026-12-30 이전 시도에는 없다 |
 | `cost`, `durationMs` | 비용을 모르면 비워 둔다. 0으로 채우지 않는다. 무료 한도 사용량은 응답에 없어 기록하지 못한다 |
 | `error` | 실패 이유, 또는 평가만 실패한 이유 |
 

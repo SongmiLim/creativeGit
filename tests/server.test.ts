@@ -13,10 +13,10 @@ import { pngBytes } from "./store/helpers";
 afterEach(() => vi.restoreAllMocks());
 const KEYS = { CLOUDFLARE_ACCOUNT_ID: "acct", CLOUDFLARE_API_TOKEN: "secret-token" };
 
-type Body = { mode?: string; intent?: unknown; feedback?: unknown; roles?: string[]; file?: Uint8Array<ArrayBuffer>; headers?: Record<string, string> };
-function request({ mode = "live", intent = "keep {{plan}} text", feedback = [], roles = ["A", "B"], file = pngBytes(), headers = {} }: Body = {}) {
+type Body = { mode?: string; base?: string; intent?: unknown; feedback?: unknown; roles?: string[]; file?: Uint8Array<ArrayBuffer>; headers?: Record<string, string> };
+function request({ mode = "live", intent = "keep {{plan}} text", base, feedback = [], roles = ["A", "B"], file = pngBytes(), headers = {} }: Body = {}) {
   const form = new FormData();
-  form.append("request", JSON.stringify({ mode, intent, feedback, images: roles.map((role) => ({ role, assetId: role })) }));
+  form.append("request", JSON.stringify({ mode, intent, base, feedback, images: roles.map((role) => ({ role, assetId: role })) }));
   roles.forEach((_, i) => form.append(`image_${i}`, new Blob([file])));
   return new Request("http://site.example/api/merge", { method: "POST", body: form, headers });
 }
@@ -54,7 +54,7 @@ test("without keys only mock mode exists, and keys never reach the browser", asy
   expect(await (await off.status(new Request("http://x/api/status"))).json()).toMatchObject({ mock: { workflow: "mock-v0" }, live: null });
   expect((await off.merge(request())).status).toBe(503);
   const on = await (await createHandlers({ env: KEYS }).status(new Request("http://x/api/status"))).text();
-  expect(JSON.parse(on).live).toMatchObject({ workflow: "baseline-v0", model: "@cf/black-forest-labs/flux-2-klein-4b" });
+  expect(JSON.parse(on).live).toMatchObject({ workflow: "baseline-v1", model: "@cf/black-forest-labs/flux-2-klein-4b" });
   expect(on).not.toContain("secret-token");
   expect(JSON.parse(await (await createHandlers({ env: { ...KEYS, AI_DAILY_LIMIT: "0" } }).status(new Request("http://x"))).text()).live).toBeNull();
 });
@@ -76,7 +76,32 @@ test("feedback uses the revise prompt", async () => {
   expect(server.calls).toEqual([["x\n\nredder", "A,B,candidate", { size: 1 }]]);
 });
 
+test("the prompt names the base and tells a fresh start from a continued one", async () => {
+  const server = fakeServer({ prompt: "baseline-v1" });
+  const sent = async (body: Body) => {
+    expect((await server.merge(request({ intent: "x {{base}}", ...body }))).status).toBe(200);
+    return (server.calls.at(-1) as string[])[0]!;
+  };
+  expect(await sent({})).toMatch(/^Image 0 is A\. Image 1 is B\.\nEdit image 0\.[^]*\n\nRequest: x \{\{base\}\}$/);
+  expect(await sent({ base: "B", roles: ["B", "A"] })).toMatch(/^Image 0 is B\. Image 1 is A\.\nEdit image 0\./);
+  expect(await sent({ base: "mix" })).toContain("combines features of both");
+  const again = await sent({ feedback: ["first", "second"] });
+  expect(again).toMatch(/Edit image 0\.[^]*- first\n- second$/);
+  expect(again).not.toContain("Image 2");
+  const continued = await sent({ feedback: ["redder"], roles: ["A", "B", "candidate"] });
+  expect(continued).toMatch(/Edit image 2\.[^]*Feedback: redder$/);
+  expect(continued).not.toContain("Edit image 0");
+});
+
+test("prompts that only know A first refuse the other ways instead of misnaming images", async () => {
+  const server = fakeServer();
+  for (const body of [{ base: "B", roles: ["B", "A"] }, { base: "mix" }, { feedback: ["x"] }]) expect((await server.merge(request(body))).status).toBe(500);
+  expect(server.calls).toEqual([]);
+});
+
 test.each<[string, Body]>([
+  ["unknown base", { base: "C" }],
+  ["images in the wrong order for the base", { base: "B" }],
   ["empty request", { intent: " " }],
   ["long request", { intent: "x".repeat(4001) }],
   ["feedback that is not a list", { feedback: "x" }],
@@ -133,7 +158,7 @@ test("unexpected errors do not leak details", async () => {
 // --- Cloudflare adapter. The provider is faked; no test calls it. ----------------------------
 
 const images = (["A", "B"] as const).map((role) => ({ role, assetId: role, data: pngBytes(300, 400), width: 300, height: 400 }));
-const merge: MergeRequest = { intent: "x", images, feedback: [], sequence: 0 };
+const merge: MergeRequest = { intent: "x", base: "A", images, feedback: [], sequence: 0 };
 const parameters = { model: "@cf/black-forest-labs/flux-2-klein-4b", maxSide: 1024 };
 
 test("Cloudflare request and result", async () => {

@@ -3,7 +3,7 @@
 //   POST /api/evaluate  evaluate
 // Bracketed steps run only if the workflow names them. The engine is stateless: it receives
 // images and text and returns a result. History lives in the browser.
-import { type MergeConfig, renderPrompt, type Rubric } from "./config.js";
+import { type Base, type MergeConfig, renderTemplate, type Rubric } from "./config.js";
 import { configError } from "./errors.js";
 
 export type InputImage = {
@@ -15,8 +15,9 @@ export type InputImage = {
 };
 export type MergeRequest = {
   intent: string;
-  images: InputImage[]; // A, B, then the candidate to start from (revise only)
-  feedback: string[];
+  base: Base;
+  images: InputImage[]; // the base first (A, B or B, A), then the candidate if this continues from one
+  feedback: string[]; // oldest first
   sequence: number; // how many images this session has generated so far
 };
 export type GeneratedImage = {
@@ -64,15 +65,26 @@ export function checkAdapters(adapters: Adapters, config: MergeConfig): void {
   for (const step of ["planner", "generator", "evaluator"] as const) pick(adapters, config, step);
 }
 
+function promptFor({ prompts, workflow }: MergeConfig, { intent, base, images, feedback }: MergeRequest, plan: Plan | null): string {
+  const continues = images.some((image) => image.role === "candidate");
+  // Older prompts call image 0 "A" and image 2 "the candidate", which would be wrong here.
+  if (!prompts.edit && workflow.generator.adapter !== "mock" && (base !== "A" || (feedback.length && !continues))) {
+    throw configError(`prompts/${workflow.prompt} cannot start from "${base}" or regenerate from the originals. Use baseline-v1 or later.`);
+  }
+  const names = { first: images[0]!.role, second: images[1]!.role };
+  const template = !feedback.length ? prompts.initial : continues ? (prompts.continue ?? prompts.revise) : prompts.revise;
+  return renderTemplate(template, {
+    ...names, intent, plan: plan ? JSON.stringify(plan) : "",
+    base: renderTemplate((base === "mix" ? prompts.mix : prompts.edit) ?? "", names),
+    feedback: continues ? feedback.join("\n") : feedback.map((text) => (prompts.edit ? `- ${text}` : text)).join("\n"),
+  });
+}
+
 export async function runMerge(adapters: Adapters, config: MergeConfig, request: MergeRequest) {
   const planner = pick(adapters, config, "planner");
   const generator = pick(adapters, config, "generator")!;
   const plan = planner ? await planner.plan(request, config.workflow.planner!.parameters ?? {}) : null;
-  const prompt = renderPrompt(config.prompts[request.feedback.length ? "revise" : "initial"], {
-    intent: request.intent,
-    feedback: request.feedback.join("\n"),
-    plan: plan ? JSON.stringify(plan) : "",
-  });
+  const prompt = promptFor(config, request, plan);
   const parameters = config.workflow.generator.parameters ?? {};
   return { image: await generator.generate(prompt, request, parameters), prompt, parameters, plan };
 }
