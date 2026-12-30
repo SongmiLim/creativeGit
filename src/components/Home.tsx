@@ -51,7 +51,7 @@ export function Home({ list: { projects, isOwner }, localCount, hasMenu, onOpen,
                   {p.forkedFrom && <span className="hint ellipsis">{p.forkedFrom}에서 시작</span>}
                   {p.hidden && <span className="tag warn">숨김</span>}
                   <span className="spacer" />
-                  {hasMenu(p) && <button className="small ghost" aria-label={`${p.name} 메뉴`} onClick={(event) => {
+                  {hasMenu(p) && <button className="icon" aria-label={`${p.name} 메뉴`} onClick={(event) => {
                     const { x, y } = menuPoint(event);
                     onMenu(p, x, y);
                   }}>⋯</button>}

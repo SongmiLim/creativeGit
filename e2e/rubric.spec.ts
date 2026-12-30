@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 
 const OWNER_KEY = "e2e-owner-key-".padEnd(43, "0");
@@ -31,14 +32,17 @@ test("the owner sees everyone's feedback, gets a proposal, and what is accepted 
   const visitor = await (await browser.newContext()).newPage();
   await visitor.goto("/");
   await visitor.getByRole("button", { name: "Loop Object Study 열기" }).first().click();
-  await expect(visitor.getByText("작업 기록", { exact: false }).or(visitor.getByRole("button", { name: /기준 관리|기록 내려받기/ }))).toHaveCount(0); // only for the owner
   await visitor.evaluate(() => fetch("/api/store", { method: "POST", headers: { "X-Creative-Git-Key": localStorage.getItem("creative-git-key")! }, body: JSON.stringify({ call: "addPersonal", args: { text: "그림자는 연하게", author: "말랑한 수달" } }) }));
 
   const { projectId, sessionId } = await ownerWith(page, ["어긋남 1", "어긋남 2", "어긋남 3", "어긋남 4", "빛이 반대쪽에서 들어와."]);
   await page.goto(`/#/${projectId}`);
   await page.reload();
-  const entry = page.getByRole("button", { name: /기준 관리/ });
+  await page.getByRole("heading", { name: "버전 그래프" }).waitFor();
+  await page.screenshot({ path: "test-results/graph-owner.png" });
+  await page.getByRole("button", { name: "기록·기준" }).click();
+  const entry = page.getByRole("button", { name: /공통 기준 관리하기/ });
   await expect(entry).toContainText(/새 피드백 \d+/);
+  await page.screenshot({ path: "test-results/records-owner.png" });
   await entry.click();
   await expect(page.getByRole("heading", { name: "공통 기준 관리" })).toBeVisible();
   await expect(page.getByLabel("지금 기준")).toContainText("30개");
@@ -86,21 +90,36 @@ test("the owner sees everyone's feedback, gets a proposal, and what is accepted 
   expect(errors).toEqual([]);
 });
 
-test("the owner downloads records from one small menu, and hovering explains a button", async ({ page }) => {
+test("anyone downloads each record in three formats; managing stays with the owner", async ({ page, browser }) => {
   const { projectId, sessionId } = await ownerWith(page, ["=1+1 색이 달라"]);
-  await page.goto(`/#/${projectId}/${sessionId}`);
-  await page.reload();
-  const open = page.getByRole("button", { name: "기록 내려받기" });
+  const visitor = await (await browser.newContext()).newPage();
+  await visitor.goto(`/#/${projectId}/${sessionId}`);
+  const open = visitor.getByRole("button", { name: "기록·기준" });
   await open.hover();
-  await expect(page.getByRole("tooltip")).toContainText("기록 내려받기");
+  await expect(visitor.getByRole("tooltip")).toContainText("내려받습니다");
   await open.click();
-  await expect(page.getByRole("tooltip")).toHaveCount(0);
-  await expect(page.getByRole("menuitem")).toHaveCount(4);
-  await page.screenshot({ path: "test-results/download.png" });
-  const [csv] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: /CSV/ }).click()]);
-  const text = await (await import("node:fs/promises")).readFile(await csv.path(), "utf8");
-  expect(text).toContain("'=1+1 색이 달라"); // never runs as a formula
+  const dialog = visitor.getByRole("dialog", { name: "기록과 기준" });
+  await expect(dialog.getByRole("group")).toHaveCount(4);
+  await expect(dialog.getByRole("button", { name: /관리/ })).toHaveCount(0);
+  await visitor.screenshot({ path: "test-results/records.png" });
+  const save = async (record: string, format: string) => {
+    const [file] = await Promise.all([visitor.waitForEvent("download"), dialog.getByRole("group", { name: record }).getByRole("button", { name: format }).click()]);
+    return [file.suggestedFilename().split(".").pop(), await readFile(await file.path(), "utf8")] as const;
+  };
+  for (const [record, text] of [["이 합치기 기록", "합쳐 줘"], ["이 프로젝트 기록", "색이 달라"], ["모두의 피드백", "색이 달라"], ["공통 기준", "형태 유지"]] as const) {
+    for (const [format, extension] of [["엑셀", "csv"], ["JSON", "json"], ["Markdown", "md"]] as const) {
+      const [got, content] = await save(record, format);
+      expect(got).toBe(extension);
+      expect(content, `${record} ${format}`).toContain(text);
+      if (extension === "json") JSON.parse(content);
+    }
+  }
+  expect((await save("모두의 피드백", "엑셀"))[1]).toContain("'=1+1 색이 달라"); // never runs as a formula
+  await dialog.getByRole("button", { name: "닫기" }).click();
+  await visitor.setViewportSize({ width: 390, height: 800 });
+  expect(await visitor.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await visitor.screenshot({ path: "test-results/phone.png" });
   await open.click();
-  const [json] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: "이 프로젝트 기록 (JSON)" }).click()]);
-  expect(JSON.parse(await (await import("node:fs/promises")).readFile(await json.path(), "utf8")).commits).toHaveLength(9);
+  await visitor.screenshot({ path: "test-results/records-phone.png" });
+  await visitor.context().close();
 });

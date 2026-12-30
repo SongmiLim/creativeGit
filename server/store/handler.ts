@@ -174,6 +174,7 @@ export function createStore({ db, images, ownerKey, dailyProjects = 30, starter 
       return rubrics.addPersonal(who, a.text("text"), a.text("author"), a.maybe("feedbackId", a.id) ?? null);
     },
     removePersonal: (who, a) => rubrics.removePersonal(who, a.id("id")),
+    feedback: (who) => rubrics.feedback(who),
     manage: async (who) => rubrics.manage(who),
     saveCommon: (who, a) => rubrics.save(who, a.size("basedOn"), drafts(a.any("criteria")), a.text("note", 500), a.text("author")),
     addProposal: (who, a) => rubrics.addProposal(who, proposal(a.object("proposal"))),

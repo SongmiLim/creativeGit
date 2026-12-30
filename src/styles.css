@@ -31,8 +31,12 @@ button.primary { background: var(--mint); border-color: var(--mint); color: #172
 button.primary:hover:enabled { background: #ccf0cc; }
 .ghost { background: transparent; border-color: transparent; color: var(--muted); }
 .small { padding: 6px 9px; font-size: 12px; }
+/* A button with only a sign in it: big enough to see and to hit. */
+.icon { flex: none; width: 34px; height: 34px; padding: 0; font-size: 18px; }
+.topbar > button, .topbar > select, .topbar > .icon { height: 40px; }
+.topbar > .icon { width: 40px; font-size: 20px; }
 .git-term { display: inline-block; max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; margin-left: 7px; font-family: var(--mono, monospace); font-size: 11px; font-weight: 400; opacity: 0.65; }
-.me { display: flex; align-items: center; gap: 7px; max-width: 220px; }
+.me { display: flex; align-items: center; gap: 7px; max-width: 240px; font-size: 14px; }
 input, textarea, select {
   font: inherit; color: var(--text); background: #141715;
   border: 1px solid var(--line2); border-radius: 6px; padding: 9px 10px; width: 100%;
@@ -135,6 +139,7 @@ dd { overflow-wrap: anywhere; }
 .menu button { width: 100%; justify-content: flex-start; background: transparent; border: 0; text-align: left; overflow-wrap: anywhere; }
 
 /* Dialogs */
+.dialog:has(.records) { width: min(580px, calc(100vw - 32px)); }
 .dialog { width: min(520px, calc(100vw - 32px)); max-height: 92vh; padding: 0; color: var(--text); background: var(--raised); border: 1px solid var(--line2); border-radius: 12px; }
 .dialog::backdrop { background: #0c0d0cc0; }
 .dialog-body { padding: 22px; }
@@ -184,7 +189,12 @@ legend { font-size: 12px; font-weight: 600; padding: 0 4px; }
 .keep input { flex: 1 1 200px; width: auto; padding: 6px 9px; font-size: 12px; }
 .tip { position: fixed; z-index: 30; max-width: 250px; padding: 6px 10px; font-size: 12px; line-height: 1.45; color: var(--text); background: #3a3f3b; border: 1px solid var(--line2); border-radius: 6px; box-shadow: 0 4px 16px #0009; pointer-events: none; transform: translateX(-50%); }
 .tip.above { transform: translate(-50%, -100%); }
-.download { padding: 0 6px; margin-right: 8px; font-size: 16px; }
+.records-button { flex: none; border-color: var(--mint); color: var(--mint); font-size: 14px; font-weight: 600; }
+.records-button span { font-size: 22px; line-height: 1; }
+.records { display: grid; gap: 14px; }
+.records h3 { margin: 0; font-size: 13px; }
+.records .segmented button { padding: 9px 13px; font-size: 13px; }
+.record-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding-top: 12px; border-top: 1px solid var(--line2); }
 
 /* Before the first result: everything needed fits on one screen, in the order it is done. */
 .merge.setup { grid-template-columns: minmax(0, 1fr); }

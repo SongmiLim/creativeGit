@@ -4,6 +4,7 @@ import { newId } from "../../server/store/db";
 import { installSchema } from "../../server/store/schema";
 import { usesToday } from "../../server/store/usage";
 import type { NewProposal } from "../../server/store/rubrics";
+import { csv, markdown } from "../../src/store/runlog";
 import type { UsedCriterion } from "../../server/types";
 import { ME, OWNER, OWNER_KEY, result, setup, tips, visitor } from "./helpers";
 
@@ -44,6 +45,27 @@ test("the owner sees everyone's feedback and the last check on each result; visi
   expect(state.checks).toEqual({ shape_kept: { pass: 0, needs_revision: 1, uncertain: 0 } });
   expect(state.feedback).toMatchObject([{ text: "빛이 반대쪽에서 와", author: "말랑한 수달", request: "합쳐 줘", failed: ["형태 유지"], kept: false, source: { attemptNumber: 1, projectName: "Loop Object Study" } }]);
   expect(() => rubrics.manage(ME)).toThrow(expect.objectContaining({ code: "owner_only" }));
+});
+
+test("anyone can read the feedback of open projects, but no personal criteria and nothing hidden", async () => {
+  const { rubrics, repo, merges, demo, sessionId, attemptId } = await start();
+  await rubrics.addPersonal(visitor("other"), "남의 취향", "Lee", null);
+  const open = await rubrics.feedback(visitor("third"));
+  expect(open).toMatchObject({ isOwner: false, feedback: [{ text: "빛이 반대쪽에서 와", kept: false }] });
+  expect(open.feedback).toHaveLength(1);
+  expect((await rubrics.feedback(OWNER)).feedback).toHaveLength(2);
+  await merges.saveNote(ME, sessionId, attemptId, "아직 쓰는 중");
+  expect((await merges.detail(ME, sessionId)).attempts[0]!.draftNote).toBe("아직 쓰는 중");
+  expect((await merges.detail(visitor("third"), sessionId)).attempts[0]!.draftNote).toBe("");
+  await repo.setHidden(OWNER, demo.project.id, true);
+  expect((await rubrics.feedback(visitor("third"))).feedback).toEqual([]);
+  expect((await rubrics.feedback(OWNER)).feedback).toHaveLength(2);
+});
+
+test("files for Excel and Markdown survive awkward text", () => {
+  const table = { head: ["a"], rows: [["=1+1"], ['x"y'], ["p|q\nr"], [null]] };
+  expect(csv(table)).toBe('\uFEFF"a"\r\n"\'=1+1"\r\n"x""y"\r\n"p|q\nr"\r\n""');
+  expect(markdown("t", table)).toContain("| p\\|q<br>r |");
 });
 
 test("personal criteria belong to one browser, can be removed, and are counted by person for the owner", async () => {

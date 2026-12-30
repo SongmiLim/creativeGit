@@ -36,7 +36,7 @@ export function Inspector({ repo, canChange, commitId, actions, onClose }: { rep
         <span className="label">선택한 이미지<GitTerm>commit</GitTerm></span>
         <span className="spacer" />
         {isHead && <span className="tag green">현재 버전</span>}
-        <button className="small ghost" aria-label="상세 정보 닫기" data-tip="닫기" onClick={onClose}>✕</button>
+        <button className="icon" aria-label="상세 정보 닫기" data-tip="닫기" onClick={onClose}>✕</button>
       </div>
       <button className="image-button" onClick={() => setZoomed(true)} aria-label="크게 보기">
         <Thumb assetId={commit.assetId} alt={commit.message} className="preview" />
