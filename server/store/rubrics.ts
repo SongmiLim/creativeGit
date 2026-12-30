@@ -85,15 +85,15 @@ async function addVersion(tx: Tx, current: RubricVersion, criteria: Criterion[],
 }
 
 /** Everything people wrote on this site, oldest first, and how often each criterion was checked. */
-async function collect(tx: Tx, labels: Map<string, string>): Promise<Pick<ManageState, "feedback" | "checks">> {
+async function collect(tx: Tx, labels: Map<string, string>, publicOnly = false): Promise<Pick<ManageState, "feedback" | "checks">> {
   const people = new Map<string, number>(); // numbers instead of ids: the screen only needs to count people
   const person = (id: string) => people.get(id) ?? people.set(id, people.size + 1).get(id)!;
-  const personal = await find<Record_<PersonalBody>>(tx, "criteria_records", { kind: "personal" }, "and removed_at is null order by created_at");
+  const personal = publicOnly ? [] : await find<Record_<PersonalBody>>(tx, "criteria_records", { kind: "personal" }, "and removed_at is null order by created_at");
   const kept = new Set(personal.map((p) => p.body.feedbackId));
   const rows = await tx.query(
     `select a.project_id as "projectId", a.session_id as "sessionId", a.number, a.asset_id as "assetId", a.user_intent as request, a.feedback,
             p.creator_id as "creatorId", p.name as "projectName"
-     from attempts a join projects p on p.id = a.project_id where jsonb_array_length(a.feedback) > 0`,
+     from attempts a join projects p on p.id = a.project_id where jsonb_array_length(a.feedback) > 0${publicOnly ? " and p.ready and not p.hidden" : ""}`,
   );
   const feedback: FeedbackEntry[] = [];
   const checks: ManageState["checks"] = {};
@@ -161,6 +161,18 @@ export class Rubrics {
       const rows = await find<Record_<NewProposal>>(tx, "criteria_records", { kind: "proposal" }, "order by created_at");
       const proposals = rows.map(({ id, body, decisions, createdAt }): Proposal => ({ ...body, id, decisions, createdAt }));
       return { versions, proposals, ...(await collect(tx, new Map(versions.flatMap((v) => v.criteria.map((c) => [c.id, c.label]))))) };
+    });
+  }
+
+  /**
+   * What people wrote about results, for anyone to download. Visitors get only what they could already
+   * read in the projects open to them: nothing from hidden ones, and nobody's personal criteria.
+   */
+  feedback(who: Visitor): Promise<{ feedback: FeedbackEntry[]; isOwner: boolean }> {
+    return read(this.db, async (tx) => {
+      const versions = await commonVersions(tx, this.starter);
+      const { feedback } = await collect(tx, new Map(versions.flatMap((v) => v.criteria.map((c) => [c.id, c.label]))), !who.isOwner);
+      return { feedback, isOwner: who.isOwner };
     });
   }
 

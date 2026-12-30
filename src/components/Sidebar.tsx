@@ -1,7 +1,5 @@
-import { useEffect, useState } from "react";
-import { api } from "../api";
 import type { RepoState } from "../types";
-import { ENOUGH_FEEDBACK, menuPoint, newFeedback, SESSION_LABEL, short } from "../util";
+import { menuPoint, SESSION_LABEL, short } from "../util";
 
 type Props = {
   repo: RepoState;
@@ -11,27 +9,16 @@ type Props = {
   onMenu: (branch: string, x: number, y: number) => void;
   onRestore: (branch: string) => void;
   onOpenSession: (id: string) => void;
-  onRubric: (() => void) | null; // only for the site owner
 };
 
-export function Sidebar({ repo, canChange, onCheckout, onNewBranch, onMenu, onRestore, onOpenSession, onRubric }: Props) {
+export function Sidebar({ repo, canChange, onCheckout, onNewBranch, onMenu, onRestore, onOpenSession }: Props) {
   const canEdit = repo.project.mine;
-  const isOwner = onRubric !== null;
-  const [fresh, setFresh] = useState(0);
-  useEffect(() => {
-    let current = true;
-    setFresh(0);
-    if (isOwner) api.manage().then((state) => current && setFresh(newFeedback(state).length), () => {}); // only a hint
-    return () => {
-      current = false;
-    };
-  }, [isOwner, repo.project.id]);
   const open = repo.sessions.filter((s) => s.status !== "approved" && s.status !== "cancelled");
   return (
     <aside className="sidebar" aria-label="브랜치와 병합">
       <div className="side-head">
         <h2 className="label">브랜치</h2>
-        {canChange && <button className="small ghost" onClick={onNewBranch} disabled={!repo.head.commitId} aria-label="현재 버전에서 다른 방향으로 시도하기" data-tip="현재 버전에서 다른 방향으로 시도하기">＋</button>}
+        {canChange && <button className="icon" onClick={onNewBranch} disabled={!repo.head.commitId} aria-label="현재 버전에서 다른 방향으로 시도하기" data-tip="현재 버전에서 다른 방향으로 시도하기">＋</button>}
       </div>
       {repo.branches.map(({ name }) => {
         const active = name === repo.head.branch;
@@ -79,7 +66,6 @@ export function Sidebar({ repo, canChange, onCheckout, onNewBranch, onMenu, onRe
         </details>
       )}
       <div className="side-foot">
-        {onRubric && <button className="small ghost" data-tip="모두의 피드백을 모아 보고 공통 기준을 고칩니다" onClick={onRubric}>☑ 기준 관리{fresh >= ENOUGH_FEEDBACK && <span className="tag green">새 피드백 {fresh}</span>}</button>}
         <p className="hint" lang="ko">{canEdit ? "누구나 볼 수 있고, 나만 바꿀 수 있습니다." : "자유롭게 추가하고 합쳐 보세요. 원본은 바뀌지 않고 내 작업으로 따로 저장됩니다."}</p>
       </div>
     </aside>

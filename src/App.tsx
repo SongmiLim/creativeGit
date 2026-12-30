@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { api, exportFeedback, exportProject, exportSession } from "./api";
+import { api } from "./api";
 import { CommitGraph } from "./components/CommitGraph";
 import { ContextMenu, type MenuItem } from "./components/ContextMenu";
 import { BranchDialog, ConfirmDialog, ImportDialog, MoveDialog, NicknameDialog, OwnerDialog, ProjectDialog } from "./components/dialogs";
@@ -8,6 +8,7 @@ import { nickname, ownVersions, signOutOwner } from "./store/client";
 import { checkoutTargets, Inspector, type CommitActions } from "./components/Inspector";
 import { Resizer } from "./components/Resizer";
 import { Tooltip } from "./components/Tooltip";
+import { RecordsDialog } from "./components/RecordsDialog";
 import { Sidebar } from "./components/Sidebar";
 import { ImageBase } from "./components/ui";
 import { RubricView } from "./rubric/RubricView";
@@ -29,7 +30,7 @@ const go = (projectId = "", sessionId?: string) => {
   location.hash = `/${projectId}${sessionId ? `/${sessionId}` : ""}`;
 };
 
-type Modal = { kind: "branch"; commitId: string } | { kind: "import" | "project" | "move" | "nickname" | "owner"; thenMove?: boolean } | { kind: "rename" | "delete"; project: Project };
+type Modal = { kind: "branch"; commitId: string } | { kind: "import" | "project" | "move" | "nickname" | "owner" | "records"; thenMove?: boolean } | { kind: "rename" | "delete"; project: Project };
 type Toast = { text: string; isError: boolean };
 type OwnVersion = { sourceId: string; state: RepoState; ids: Map<string, string> }; // commit of the original -> of the copy
 
@@ -41,7 +42,7 @@ export function App() {
   const [repo, setRepo] = useState<RepoState | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [modal, setModal] = useState<Modal | null>(null);
-  const [menu, setMenu] = useState<{ target: { commitId: string } | { branch: string } | { project: Project } | { download: true }; x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<{ target: { commitId: string } | { branch: string } | { project: Project }; x: number; y: number } | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const [loadError, setLoadError] = useState("");
   const started = useRef<OwnVersion | null>(null); // a new version whose first change has not succeeded yet
@@ -127,6 +128,7 @@ export function App() {
       : []),
     ...(p.mine || list?.isOwner ? [{ label: "✕ 프로젝트 지우기", onSelect: () => setModal({ kind: "delete", project: p }) }] : []),
   ];
+  const manageFrom = route.projectId ?? list?.projects[0]?.id; // the page has a project to go back to
   const projectDialogs = (
     <>
       <Tooltip />
@@ -177,6 +179,17 @@ export function App() {
           }}
         />
       )}
+      {modal?.kind === "records" && (
+        <RecordsDialog
+          projectId={route.projectId}
+          sessionId={route.sessionId === "rubric" ? null : route.sessionId}
+          onManage={list?.isOwner && manageFrom ? () => {
+            setModal(null);
+            go(manageFrom, "rubric");
+          } : null}
+          onClose={() => setModal(null)}
+        />
+      )}
       {modal?.kind === "owner" && (
         <OwnerDialog
           onClose={() => setModal(null)}
@@ -205,26 +218,15 @@ export function App() {
   );
   const brand = <button className="brand" onClick={() => go()} aria-label="모든 프로젝트"><span className="brand-mark" aria-hidden="true">⑂</span>creative<span className="mint">.git</span></button>;
   const me = (
-    <button className="small me" onClick={() => setModal({ kind: "nickname" })} aria-label={`내 닉네임: ${nickname.get()}`} data-tip="닉네임 바꾸기">
+    <>
+    <button className="records-button" onClick={() => setModal({ kind: "records" })} data-tip="작업 기록, 피드백, 기준을 엑셀, JSON, Markdown으로 내려받습니다"><span aria-hidden="true">⚙</span>기록·기준</button>
+    <button className="me" onClick={() => setModal({ kind: "nickname" })} aria-label={`내 닉네임: ${nickname.get()}`} data-tip="닉네임 바꾸기">
       <span className="ellipsis">{nickname.get()}</span>{list?.isOwner && <span className="tag green">주인</span>}<span aria-hidden="true">✎</span>
     </button>
+    </>
   );
-  const sessionId = route.sessionId === "rubric" ? null : route.sessionId;
-  const downloads: MenuItem[] = [
-    { label: "모두의 피드백 (엑셀용 CSV)", onSelect: () => exportFeedback().catch(fail) },
-    ...(route.projectId ? [{ label: "이 프로젝트 기록 (JSON)", onSelect: () => exportProject(route.projectId!).catch(fail) }] : []),
-    ...(sessionId ? [
-      { label: "이 합치기 기록 (Markdown)", onSelect: () => exportSession(sessionId, "md").catch(fail) },
-      { label: "이 합치기 기록 (JSON)", onSelect: () => exportSession(sessionId, "json").catch(fail) },
-    ] : []),
-  ];
   const footer = (left: ReactNode) => (
     <footer className="statusbar">
-      {list?.isOwner && <button className="small ghost download" aria-label="기록 내려받기" data-tip="기록 내려받기 (관리자)" onClick={(event) => {
-        const { left: x, top: y } = event.currentTarget.getBoundingClientRect();
-        setMenu({ target: { download: true }, x, y: y - 170 });
-      }}>⤓</button>}
-      {menu && "download" in menu.target && <ContextMenu x={menu.x} y={menu.y} onClose={closeMenu} items={downloads} />}
       <span>{left}</span>
       <span className="spacer" />
       {status && <span>{status.live ? "AI 사용 가능" : "데모 모드 · AI를 쓰지 않음"}</span>}
@@ -376,7 +378,7 @@ export function App() {
           ))}
           <option value="new">＋ 새 프로젝트…</option>
         </select>
-        {projectMenu(repo.project).length > 0 && <button className="small ghost" aria-label="프로젝트 메뉴" onClick={(event) => {
+        {projectMenu(repo.project).length > 0 && <button className="icon" aria-label="프로젝트 메뉴" onClick={(event) => {
           const { x, y } = menuPoint(event);
           setMenu({ target: { project: repo.project }, x, y });
         }}>⋯</button>}
@@ -418,7 +420,6 @@ export function App() {
               say(`${name} 브랜치를 되살렸습니다.`);
             }, fail)}
             onOpenSession={actions.openSession}
-            onRubric={list?.isOwner ? () => go(projectId, "rubric") : null}
           />
           <Resizer panel="sidebar" side="left" label="브랜치 목록 너비" />
           <CommitGraph
@@ -439,7 +440,7 @@ export function App() {
 
       {footer(`버전 ${repo.commits.length}개 · 브랜치 ${repo.branches.length}개`)}
 
-      {menu && !("project" in menu.target) && !("download" in menu.target) && (
+      {menu && !("project" in menu.target) && (
         <ContextMenu
           x={menu.x}
           y={menu.y}

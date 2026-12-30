@@ -1,12 +1,12 @@
 // The one object the screens use. Projects live on the server; generate() runs the AI steps from this tab.
-import type { CriteriaState, Criterion, Decision, Judgment, ManageState, ProjectList, RepoState, Session, Verdict } from "./types";
+import type { CriteriaState, Criterion, Decision, FeedbackEntry, Judgment, ManageState, ProjectList, RepoState, Session, Verdict } from "./types";
 import { decodeInBrowser, prepareAsset } from "./store/assets";
 import { call, nickname, uploadAsset } from "./store/client";
 import { engineClient } from "./store/engineClient";
 import { generate, type GenerateRequest, recover } from "./store/generate";
 import { localProjects, moveToServer } from "./store/local";
 import { propose } from "./store/propose";
-import { sessionMarkdown } from "./store/runlog";
+import { attemptTable, criteriaTable, csv, feedbackTable, markdown, projectMarkdown, sessionMarkdown } from "./store/runlog";
 
 export type { GenerateRequest };
 export type CommitTarget = { message: string; branch: string; expectedTip: string | null; createBranch: boolean };
@@ -65,6 +65,7 @@ export const api = {
   criteria: (): Promise<CriteriaState> => call("criteria"),
   addPersonal: (text: string, feedbackId?: string): Promise<CriteriaState> => call("addPersonal", { text, feedbackId, author: nickname.get() }),
   removePersonal: (id: string): Promise<CriteriaState> => call("removePersonal", { id }),
+  feedback: (): Promise<{ feedback: FeedbackEntry[]; isOwner: boolean }> => call("feedback"),
   // Only for the site owner:
   manage: (): Promise<ManageState> => call("manage"),
   saveCommon: (basedOn: number, criteria: (Omit<Criterion, "id"> & { id?: string })[], note: string): Promise<ManageState> => call("saveCommon", { basedOn, criteria, note, author: nickname.get() }),
@@ -82,28 +83,33 @@ function download(name: string, text: string, type: string) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
 }
-/** Everyone's feedback as a table that Excel opens. */
-export async function exportFeedback() {
-  const { feedback } = await api.manage();
-  const cell = (value: unknown) => {
-    const text = String(value ?? "");
-    return `"${(/^[=+\-@\t\r]/.test(text) ? `'${text}` : text).replaceAll('"', '""')}"`; // a leading ' stops Excel from running it as a formula
-  };
-  const rows = feedback.map((f) => [f.createdAt, f.author, f.person, f.text, f.kept ? "예" : "", f.request, f.source?.projectName, f.source?.attemptNumber, f.failed.join(", ")]);
-  const head = ["날짜", "닉네임", "사람 번호", "피드백", "앞으로도 반영", "요청문", "프로젝트", "결과 번호", "고쳐야 함"];
-  download("creative-git-feedback.csv", "\uFEFF" + [head, ...rows].map((row) => row.map(cell).join(",")).join("\r\n"), "text/csv");
-}
-const json = (value: unknown) => JSON.stringify(value, null, 2);
+export type ExportFormat = "csv" | "json" | "md";
+const TYPES = { csv: "text/csv", json: "application/json", md: "text/markdown" };
+/** Only the chosen format is made. */
+const save = (name: string, format: ExportFormat, make: Record<ExportFormat, () => unknown>) => {
+  const content = make[format]();
+  download(`creative-git-${name}.${format}`, format === "json" ? JSON.stringify(content, null, 2) : (content as string), TYPES[format]);
+};
 
-export async function exportSession(id: string, format: "json" | "md") {
+export async function exportFeedback(format: ExportFormat) {
+  const { feedback, isOwner } = await api.feedback();
+  const table = feedbackTable(feedback, isOwner);
+  save("feedback", format, { csv: () => csv(table), json: () => feedback, md: () => markdown("모두의 피드백", table) });
+}
+
+export async function exportCriteria(format: ExportFormat) {
+  const { common } = await api.criteria();
+  const table = criteriaTable(common);
+  save("criteria", format, { csv: () => csv(table), json: () => common, md: () => markdown("공통 기준", table) });
+}
+
+export async function exportSession(id: string, format: ExportFormat) {
   const session = await api.session(id);
-  const name = `creative-git-session-${id.slice(0, 7)}.${format}`;
-  if (format === "md") download(name, sessionMarkdown(session), "text/markdown");
-  else download(name, json(session), "application/json");
+  save(`merge-${id.slice(0, 7)}`, format, { csv: () => csv(attemptTable([session])), json: () => session, md: () => sessionMarkdown(session) });
 }
 
-export async function exportProject(id: string) {
+export async function exportProject(id: string, format: ExportFormat) {
   const state = await api.project(id, true); // the log keeps archived work
   const [rubric, ...sessions] = await Promise.all([call("projectHistory", { projectId: id }), ...state.sessions.map((s) => api.session(s.id))] as const);
-  download(`creative-git-project-${id.slice(0, 7)}.json`, json({ ...state, sessions, rubric }), "application/json");
+  save(`project-${id.slice(0, 7)}`, format, { csv: () => csv(attemptTable(sessions)), json: () => ({ ...state, sessions, rubric }), md: () => projectMarkdown(state, sessions) });
 }

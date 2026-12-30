@@ -215,7 +215,7 @@ test("judgments are appended, and the Markdown log labels mock results", async (
   expect(s.attempts[0]!.feedback.map((f) => f.judgment)).toEqual(["agree", "disagree"]);
   await expect(merges.judge(ME, s.id, id, "nope", "agree")).rejects.toThrow("찾을 수 없습니다");
   const text = sessionMarkdown(s);
-  expect(text).toContain("MOCK, not a real evaluation");
+  expect(text).toContain("예시, 실제 평가가 아님");
   expect(text).toContain("> A의 형태 + B의 재질");
 });
 

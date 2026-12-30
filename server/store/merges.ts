@@ -348,7 +348,7 @@ export class Merges {
         base: await source(baseCommitId),
         incoming: await source(incomingCommitId),
         currentBranchProblem: await currentBranchProblem(tx, row, project),
-        attempts: (await attemptsOf(tx, sessionId)).map(({ sessionId: _, projectId: __, ...attempt }) => attempt),
+        attempts: (await attemptsOf(tx, sessionId)).map(({ sessionId: _, projectId: __, ...attempt }) => (project.mine ? attempt : { ...attempt, draftNote: "" })),
       };
     });
   }
