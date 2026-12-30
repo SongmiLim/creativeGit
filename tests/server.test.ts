@@ -165,3 +165,13 @@ test("output keeps A's proportions within the allowed sizes", () => {
   expect(outputSize({ width: 496, height: 496 }, 1024)).toEqual({ width: 1024, height: 1024 });
   expect(outputSize({ width: 496, height: 40 }, 1024)).toEqual({ width: 1024, height: 256 });
 });
+
+test("the scheduled call reports a database that does not answer, and nothing else", async () => {
+  vi.resetModules();
+  vi.stubEnv("DATABASE_URL", "");
+  const { keepAwake } = await import("../server/index");
+  const answer = await keepAwake();
+  expect(answer.status).toBe(503);
+  expect(await answer.json()).toEqual({ ok: false });
+  vi.unstubAllEnvs();
+});
