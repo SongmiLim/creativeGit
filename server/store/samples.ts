@@ -16,10 +16,10 @@ function jpegSize(data: Uint8Array): { width: number; height: number } {
 }
 
 /** Adds the samples the owner does not have yet, by name. Returns the names added. */
-export async function installSamples({ repo, copies }: { repo: Repository; copies: Copies }, root = process.cwd()): Promise<string[]> {
+export async function installSamples({ repo, copies }: { repo: Repository; copies: Copies }, { root = process.cwd(), only }: { root?: string; only?: string } = {}): Promise<string[]> {
   const samples = JSON.parse(readFileSync(join(root, "samples/projects.json"), "utf8")) as (Sample & { folder: string })[];
   const present = new Set((await repo.projects(OWNER)).projects.filter((p) => p.mine).map((p) => p.name));
-  const added = samples.filter((s) => !present.has(s.name));
+  const added = samples.filter((s) => !present.has(s.name) && (!only || s.name === only));
   for (const { folder, ...sample } of added) {
     await copies.install(OWNER, sample, (image): SampleImage => {
       const data = new Uint8Array(readFileSync(join(root, "samples", folder, `${image}.jpg`)));

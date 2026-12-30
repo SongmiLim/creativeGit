@@ -25,13 +25,9 @@ export async function setup(raw: Record<string, string | undefined>): Promise<vo
   const env = check(raw);
   const db = postgresDatabase(env.DATABASE_URL);
   try {
-    const created = await db.transaction(async (tx) => {
-      const [row] = await tx.query("select to_regclass('public.creators') is not null as found");
-      if (row!.found) return false;
-      await tx.query(readFileSync("server/store/schema.sql", "utf8"));
-      return true;
-    });
-    console.log(created ? "테이블을 만들었습니다." : "테이블이 이미 있습니다.");
+    const [row] = await db.transaction((tx) => tx.query("select to_regclass('public.creators') is not null as found"));
+    if (!row!.found) await db.script(readFileSync("server/store/schema.sql", "utf8"));
+    console.log(row!.found ? "테이블이 이미 있습니다." : "테이블을 만들었습니다.");
 
     const base = `${env.SUPABASE_URL.replace(/\/+$/, "")}/storage/v1`;
     const storage = new StorageClient(base, { apikey: env.SUPABASE_SECRET_KEY, Authorization: `Bearer ${env.SUPABASE_SECRET_KEY}` });

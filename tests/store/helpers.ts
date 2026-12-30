@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { type Outcome } from "../../server/store/merges";
 import { createStore } from "../../server/store/handler";
+import type { Database } from "../../server/store/db";
 import { localDatabase, localImages } from "../../server/store/local";
 import { postgresDatabase } from "../../server/store/postgres";
 import type { Visitor } from "../../server/store/repository";
@@ -24,22 +26,25 @@ export const OWNER: Visitor = { keyHash: null, isOwner: true };
 export const visitor = (name: string): Visitor => ({ keyHash: sha256(name), isOwner: false });
 export const ME = visitor("me");
 
+let database: Promise<Database> | undefined; // one per test file, because starting it is slow
+function openDatabase(): Promise<Database> {
+  const address = process.env.TEST_DATABASE_URL;
+  if (!address) return localDatabase();
+  if (!/^(127\.0\.0\.1|localhost)$/.test(new URL(address).hostname)) throw new Error("TEST_DATABASE_URL must be a local server");
+  return Promise.resolve(postgresDatabase(address, false));
+}
+
 /**
- * A fresh store with the sample projects. TEST_DATABASE_URL runs the same tests against a real
- * Postgres server; every test then drops all tables, so never point it at a database you need.
+ * An empty store. TEST_DATABASE_URL runs the same tests against a real Postgres server; every test
+ * drops all tables first, so never point it at a database you need.
  */
 export async function openStore({ dailyProjects = 1000 } = {}) {
-  const address = process.env.TEST_DATABASE_URL;
-  if (address && !/^(127\.0\.0\.1|localhost)$/.test(new URL(address).hostname)) throw new Error("TEST_DATABASE_URL must be a local server");
-  let db;
-  if (address) {
-    const { readFileSync } = await import("node:fs");
-    db = postgresDatabase(address, false);
-    await db.transaction(async (tx) => {
-      await tx.query("drop schema public cascade; create schema public;");
-      await tx.query(readFileSync("server/store/schema.sql", "utf8"));
-    });
-  } else db = await localDatabase();
+  const db = await (database ??= openDatabase());
+  await db.transaction(async (tx) => {
+    for (const { tablename } of await tx.query("select tablename from pg_tables where schemaname = 'public'")) await tx.query(`drop table "${tablename}" cascade`);
+    await tx.query("drop function if exists keep_commits");
+  });
+  await db.script(readFileSync("server/store/schema.sql", "utf8"));
   const images = localImages();
   const store = createStore({ db, images, ownerKey: OWNER_KEY, dailyProjects });
   return { db, images, ...store };
@@ -61,7 +66,7 @@ export async function upload({ assets, images }: Pick<Awaited<ReturnType<typeof 
 /** ME with a fork of the loop sample: HEAD is form-study, five commits, three branches. */
 export async function setup() {
   const store = await openStore();
-  await installSamples(store);
+  await installSamples(store, { only: "Loop Object Study" });
   const { projects } = await store.repo.projects(ME);
   const sample = projects.find((p) => p.name === "Loop Object Study")!;
   const demo = await store.repo.state(ME, await store.copies.fork(ME, sample.id));

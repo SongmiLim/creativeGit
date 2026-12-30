@@ -14,6 +14,7 @@ export async function localDatabase(folder?: string): Promise<Database> {
   if (!rows[0]!.found) await pg.exec(readFileSync("server/store/schema.sql", "utf8"));
   return {
     transaction: (work) => pg.transaction((tx) => work({ query: async (text, params = []) => (await tx.query(text, params)).rows as any[] })),
+    script: async (text) => void (await pg.transaction((tx) => tx.exec(text))),
     close: () => pg.close(),
   };
 }

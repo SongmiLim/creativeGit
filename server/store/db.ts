@@ -7,6 +7,8 @@ export type Tx = { query(text: string, params?: unknown[]): Promise<Row[]> };
 export type Database = {
   /** All or nothing: any error undoes every change made by `work`. */
   transaction<T>(work: (tx: Tx) => Promise<T>): Promise<T>;
+  /** Several statements without parameters, all or nothing. */
+  script(text: string): Promise<void>;
   close(): Promise<void>;
 };
 
