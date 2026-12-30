@@ -20,10 +20,10 @@ export function checkoutTargets(repo: RepoState, commitId: string) {
   return [{ git: "checkout", target: { commitId } }];
 }
 
-export function Inspector({ repo, canChange, commitId, actions }: { repo: RepoState; canChange: boolean; commitId: string | null; actions: CommitActions }) {
+export function Inspector({ repo, canChange, commitId, actions, onClose }: { repo: RepoState; canChange: boolean; commitId: string; actions: CommitActions; onClose: () => void }) {
   const [zoomed, setZoomed] = useState(false);
   const commit = repo.commits.find((c) => c.id === commitId);
-  if (!commit) return <aside className="inspector" aria-label="선택한 이미지"><p className="hint">이미지를 고르면 자세한 내용이 나옵니다.</p></aside>;
+  if (!commit) return null;
 
   const isHead = commit.id === repo.head.commitId;
   const session = repo.sessions.find((s) => s.id === commit.mergeSessionId);
@@ -36,6 +36,7 @@ export function Inspector({ repo, canChange, commitId, actions }: { repo: RepoSt
         <span className="label">선택한 이미지<GitTerm>commit</GitTerm></span>
         <span className="spacer" />
         {isHead && <span className="tag green">현재 버전</span>}
+        <button className="small ghost" aria-label="상세 정보 닫기" title="닫기" onClick={onClose}>✕</button>
       </div>
       <button className="image-button" onClick={() => setZoomed(true)} aria-label="크게 보기">
         <Thumb assetId={commit.assetId} alt={commit.message} className="preview" />

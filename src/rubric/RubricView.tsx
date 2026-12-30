@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { useSubmit } from "../components/dialogs";
+import { Resizer } from "../components/Resizer";
 import { Thumb } from "../components/ui";
 import { FEEDBACK_LABEL } from "../merge/ReviewPanel";
 import type { AppStatus, Criterion, Decision, FeedbackEntry, Proposal, RubricState, Verdict } from "../types";
@@ -93,6 +94,7 @@ export function RubricView({ projectId, status, onBack, onOpenSession, say, onEr
           </ol>
         </section>
 
+        <Resizer panel="criteria" side="left" label="기준 칸 너비" />
         <section aria-label="피드백과 제안">
           <div className="row">
             <h2>쌓인 피드백 {feedback.length}개</h2>

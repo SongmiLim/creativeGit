@@ -10,7 +10,7 @@ const clampZoom = (zoom: number) => Math.min(1.5, Math.max(0.4, zoom));
 type Props = {
   repo: RepoState;
   selectedId: string | null;
-  onSelect: (id: string) => void;
+  onSelect: (id: string | null) => void;
   onMenu: (id: string, x: number, y: number) => void;
   onImport: () => void;
 };
@@ -20,12 +20,13 @@ export function CommitGraph({ repo, selectedId, onSelect, onMenu, onImport }: Pr
   const stage = useRef<HTMLDivElement>(null);
   const { nodes, edges, width, height } = useMemo(() => layoutGraph(repo.commits), [repo.commits]);
 
-  // Keep the selection visible, e.g. right after a commit or a merge.
-  useEffect(() => {
-    stage.current
-      ?.querySelector(`[data-commit="${selectedId}"]`)
-      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [selectedId, repo.commits.length]);
+  // Returns nothing on purpose: newer browsers give a promise, which React would take for a cleanup function.
+  const reveal = (id: string | null): void => {
+    stage.current?.querySelector(`[data-commit="${id}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  };
+  // Open where the work goes on. After that, keep the selection visible, e.g. right after a merge.
+  useEffect(() => reveal(repo.head.commitId), [repo.project.id, repo.head.commitId]);
+  useEffect(() => reveal(selectedId), [selectedId, repo.commits.length]);
 
   // React attaches wheel listeners as passive, which cannot stop the browser's own zoom.
   useEffect(() => {
@@ -55,7 +56,7 @@ export function CommitGraph({ repo, selectedId, onSelect, onMenu, onImport }: Pr
         <button className="small ghost" aria-label="확대" onClick={() => setZoom((z) => clampZoom(z + 0.1))}>＋</button>
         <button className="small" onClick={fit} disabled={!nodes.length}>맞추기</button>
       </div>
-      <div className="stage" ref={stage}>
+      <div className="stage" ref={stage} onClick={(event) => { if (!(event.target as Element).closest("button")) onSelect(null); }}>
         {nodes.length === 0 && (
           <div className="empty">
             <div>
@@ -124,7 +125,7 @@ export function CommitGraph({ repo, selectedId, onSelect, onMenu, onImport }: Pr
       <div className="legend">
         <span><i className="swatch head" /> 현재 버전<GitTerm>HEAD</GitTerm></span>
         <span><i className="swatch selected" /> 선택한 이미지</span>
-        <span>이미지를 우클릭하면 메뉴가 나옵니다</span>
+        <span>이미지를 누르면 자세한 내용이, 우클릭하면 메뉴가 나옵니다</span>
       </div>
     </section>
   );

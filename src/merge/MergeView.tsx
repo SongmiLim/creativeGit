@@ -3,6 +3,7 @@ import type { Base } from "../../server/config";
 import { DEMO_PAIR } from "../../server/demoPair";
 import { api, exportSession, type GenerateRequest } from "../api";
 import { ConfirmDialog } from "../components/dialogs";
+import { Resizer } from "../components/Resizer";
 import { AssetImage, Lightbox, Thumb } from "../components/ui";
 import type { AppStatus, Attempt, Mode, RepoState, RubricState, Session } from "../types";
 import { fileProblem, formatDate, IMAGE_TYPES, SESSION_LABEL, short } from "../util";
@@ -227,6 +228,7 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
         )}
       </section>
 
+      <Resizer panel="source" side="left" label="요청 칸 너비" />
       <section className="candidate" aria-label="결과">
         <div className="row">
           <h2>{view ? `${view.number}번 결과` : "결과"}</h2>
@@ -303,6 +305,7 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
         {view && <AttemptRecord attempt={view} numberOf={numberOf} session={session} />}
       </section>
 
+      <Resizer panel="review" side="right" label="검토 칸 너비" />
       <section className="panel" aria-label="검토">
         <h2>검토</h2>
         {view?.status === "succeeded" ? (

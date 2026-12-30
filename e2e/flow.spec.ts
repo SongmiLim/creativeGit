@@ -260,6 +260,61 @@ test("an unrelated image starts something new and can be merged", async ({ page 
   await expect(page.getByRole("textbox", { name: "요청문" })).toBeVisible();
 });
 
+test("details open only for a chosen image, and close again", async ({ page }) => {
+  await expect(inspector(page)).toHaveCount(0);
+  await page.setViewportSize({ width: 820, height: 700 });
+  await page.reload();
+  await expect(card(page, /현재 버전/)).toBeInViewport({ ratio: 0.9 }); // the graph opens at the current version
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.screenshot({ path: "test-results/closed.png" });
+  await card(page, /violet lacquer/).click();
+  await expect(inspector(page)).toContainText("Explore violet lacquer");
+  await inspector(page).getByRole("button", { name: "상세 정보 닫기" }).click();
+  await expect(inspector(page)).toHaveCount(0);
+  await card(page, /violet lacquer/).click();
+  await page.locator(".stage").click({ position: { x: 5, y: 5 } }); // empty place
+  await expect(inspector(page)).toHaveCount(0);
+  await expect(card(page, /violet lacquer/)).toHaveAttribute("aria-pressed", "false");
+});
+
+test("panels are resized by dragging, within limits, and stay that way", async ({ page }) => {
+  const drag = async (name: string, by: number) => {
+    const line = (await page.getByRole("separator", { name }).boundingBox())!;
+    const [x, y] = [line.x + line.width / 2, line.y + 200];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + by, y, { steps: 4 });
+    await page.mouse.up();
+  };
+  const width = async (selector: string) => Math.round((await page.locator(selector).first().boundingBox())!.width);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await card(page, /violet lacquer/).click();
+  await drag("브랜치 목록 너비", 80);
+  await drag("상세 정보 너비", -100); // to the left makes the right panel wider
+  expect([await width(".sidebar"), await width(".inspector")]).toEqual([300, 410]);
+  await page.screenshot({ path: "test-results/resized.png" });
+  await drag("상세 정보 너비", -2000);
+  expect(await width(".inspector")).toBe(1440 * 0.4);
+  expect(await width(".canvas"), "the graph always keeps room").toBeGreaterThan(400);
+  await page.reload();
+  await expect(card(page, /violet lacquer/)).toBeVisible();
+  expect(await width(".sidebar")).toBe(300);
+  const line = page.getByRole("separator", { name: "브랜치 목록 너비" });
+  await line.press("ArrowLeft");
+  expect(await width(".sidebar")).toBe(280);
+  await expect(line).toHaveAttribute("aria-valuenow", "280");
+  await line.dblclick();
+  expect(await width(".sidebar")).toBe(220);
+
+  await openDemoMerge(page);
+  await expect(page.getByRole("separator")).toHaveCount(2);
+  const before = await width(".panel");
+  await drag("요청 칸 너비", 60);
+  expect(await width(".panel")).toBe(before + 60);
+  await page.setViewportSize({ width: 700, height: 900 });
+  await expect(page.getByRole("separator")).toHaveCount(0); // stacked, nothing to resize
+});
+
 test("panels do not overflow sideways", async ({ page }) => {
   const overflowing = () =>
     page.evaluate(() =>
@@ -267,6 +322,8 @@ test("panels do not overflow sideways", async ({ page }) => {
         .filter((element) => element.scrollWidth > element.clientWidth)
         .map((element) => element.className),
     );
+  await card(page, /violet lacquer/).click();
+  await expect(inspector(page)).toBeVisible();
   for (const width of [1440, 1024, 700]) {
     await page.setViewportSize({ width, height: 900 });
     expect(await overflowing(), `repository at ${width}px`).toEqual([]);

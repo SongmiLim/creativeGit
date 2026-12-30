@@ -6,6 +6,7 @@ import { BranchDialog, ConfirmDialog, ImportDialog, MoveDialog, NicknameDialog, 
 import { Home } from "./components/Home";
 import { nickname, ownVersions, signOutOwner } from "./store/client";
 import { checkoutTargets, Inspector, type CommitActions } from "./components/Inspector";
+import { Resizer } from "./components/Resizer";
 import { Sidebar } from "./components/Sidebar";
 import { ImageBase } from "./components/ui";
 import { RubricView } from "./rubric/RubricView";
@@ -65,7 +66,7 @@ export function App() {
     setRepo(state);
     setSelectedId((current) => {
       const wanted = select ?? current;
-      return state.commits.some((c) => c.id === wanted) ? wanted : state.head.commitId;
+      return state.commits.some((c) => c.id === wanted) ? wanted! : null;
     });
   }, []);
 
@@ -252,6 +253,7 @@ export function App() {
 
   const projectId = repo.project.id;
   const canEdit = repo.project.mine;
+  const detailId = repo.commits.find((c) => c.id === selectedId)?.id; // right after a merge the new commit is not loaded yet
   const projects: Project[] = list?.projects ?? [];
   const ownId = canEdit ? undefined : projects.find((p) => p.mine && p.id === ownVersions.get(projectId))?.id;
   const canChange = canEdit || !ownId;
@@ -388,7 +390,7 @@ export function App() {
           }}
         />
       ) : (
-        <main className="workspace">
+        <main className={`workspace ${detailId ? "" : "no-detail"}`}>
           <Sidebar
             repo={repo}
             canChange={canChange}
@@ -402,6 +404,7 @@ export function App() {
             onOpenSession={actions.openSession}
             onRubric={() => go(projectId, "rubric")}
           />
+          <Resizer panel="sidebar" side="left" label="브랜치 목록 너비" />
           <CommitGraph
             repo={repo}
             selectedId={selectedId}
@@ -409,7 +412,12 @@ export function App() {
             onMenu={(commitId, x, y) => setMenu({ target: { commitId }, x, y })}
             onImport={actions.importImage}
           />
-          <Inspector repo={repo} canChange={canChange} commitId={selectedId} actions={actions} />
+          {detailId && (
+            <>
+              <Resizer panel="detail" side="right" label="상세 정보 너비" />
+              <Inspector repo={repo} canChange={canChange} commitId={detailId} actions={actions} onClose={() => setSelectedId(null)} />
+            </>
+          )}
         </main>
       )}
 
