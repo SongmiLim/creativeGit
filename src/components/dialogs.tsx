@@ -48,12 +48,12 @@ export function BranchDialog({ repo, commitId, onCreate, onClose }: {
   const { error, busy, submit } = useSubmit(() => onCreate(name, checkout));
   const commit = repo.commits.find((c) => c.id === commitId);
   return (
-    <Dialog title="Create branch" onClose={onClose}>
+    <Dialog title="다른 방향으로 시도하기" onClose={onClose}>
       <form onSubmit={submit}>
-        <p>Starts at “{commit?.message}”.</p>
-        <label>Branch name<input autoFocus value={name} maxLength={40} onChange={(e) => setName(e.target.value)} /></label>
-        <label className="check"><input type="checkbox" checked={checkout} onChange={(e) => setCheckout(e.target.checked)} /> Check out the new branch</label>
-        <Footer busy={busy} error={error} label="Create branch" onClose={onClose} />
+        <p lang="ko">“{commit?.message}”에서 갈라지는 새 브랜치를 만듭니다. 지금 브랜치는 그대로 남습니다.</p>
+        <label>브랜치 이름<input autoFocus value={name} maxLength={40} onChange={(e) => setName(e.target.value)} /></label>
+        <label className="check"><input type="checkbox" checked={checkout} onChange={(e) => setCheckout(e.target.checked)} /> 만든 뒤 바로 여기서 이어서 작업하기</label>
+        <Footer busy={busy} error={error} label="만들기" onClose={onClose} />
       </form>
     </Dialog>
   );
@@ -101,7 +101,7 @@ export function ImportDialog({ repo, onCommit, onClose }: {
   return (
     <Dialog title="Commit image" onClose={onClose}>
       <form onSubmit={submit}>
-        {!headBranch && <p>HEAD is detached, so choose where to save this image.</p>}
+        {!headBranch && <p lang="ko">지금 버전은 브랜치가 이어지지 않은 곳이라, 이미지를 저장할 브랜치를 골라야 합니다.</p>}
         {!headCommit && <p>Adds the first commit to <b>{headBranch}</b>.</p>}
         <label>
           Image (PNG, JPG or WebP)

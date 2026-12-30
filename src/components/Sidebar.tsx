@@ -19,7 +19,7 @@ export function Sidebar({ repo, canChange, onCheckout, onNewBranch, onMenu, onRe
     <aside className="sidebar" aria-label="Branches and sessions">
       <div className="side-head">
         <h2 className="label">Branches</h2>
-        {canChange && <button className="small ghost" onClick={onNewBranch} disabled={!repo.head.commitId} aria-label="Create branch at HEAD">＋</button>}
+        {canChange && <button className="small ghost" onClick={onNewBranch} disabled={!repo.head.commitId} aria-label="현재 버전에서 다른 방향으로 시도하기" title="다른 방향으로 시도하기 (branch)">＋</button>}
       </div>
       {repo.branches.map(({ name }) => {
         const active = name === repo.head.branch;
@@ -28,7 +28,7 @@ export function Sidebar({ repo, canChange, onCheckout, onNewBranch, onMenu, onRe
             key={name}
             className={`branch ${active ? "active" : ""}`}
             aria-current={active}
-            title={!canEdit ? `Show the latest commit of ${name}` : active ? "Right-click for actions" : `Check out ${name}. Right-click for actions`}
+            title={!canEdit ? `${name}의 최신 이미지 보기` : active ? "우클릭하면 메뉴가 나옵니다" : `${name}에서 이어서 작업하기 (checkout). 우클릭하면 메뉴가 나옵니다`}
             onClick={() => (!active || !canEdit) && onCheckout(name)}
             onContextMenu={(event) => {
               event.preventDefault();
@@ -37,12 +37,12 @@ export function Sidebar({ repo, canChange, onCheckout, onNewBranch, onMenu, onRe
             }}
           >
             <span className="ellipsis">{name}</span>
-            {active && <span className="mono">HEAD</span>}
+            {active && <span className="hint">현재</span>}
           </button>
         );
       })}
       {canEdit && !repo.head.branch && repo.head.commitId && (
-        <p className="note warn">Detached HEAD at <span className="mono">{short(repo.head.commitId)}</span>. New images need a branch.</p>
+        <p className="note warn" lang="ko">브랜치가 이어지지 않은 버전(<span className="mono">{short(repo.head.commitId)}</span>)에서 작업 중입니다. 이미지를 추가하려면 브랜치를 골라야 합니다.</p>
       )}
       <div className="side-head section">
         <h2 className="label">Open merges</h2>

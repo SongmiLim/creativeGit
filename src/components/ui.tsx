@@ -48,3 +48,6 @@ export function Lightbox({ assetId, title, onClose }: { assetId: string; title: 
     </Dialog>
   );
 }
+
+/** The Git word for an action, small beside its everyday Korean name. */
+export const GitTerm = ({ children }: { children: ReactNode }) => <span className="git-term" lang="en">{children}</span>;

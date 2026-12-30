@@ -297,7 +297,7 @@ export function App() {
   const actions: CommitActions = {
     checkout: (target) => change(
       ({ project }, to) => api.checkout(project.id, "commitId" in target ? { commitId: to(target.commitId) } : target),
-      (state) => (state.head.branch ? `Checked out ${state.head.branch}` : `Detached HEAD at ${short(state.head.commitId!)}`),
+      (state) => (state.head.branch ? `이제 ${state.head.branch}에서 이어서 작업합니다.` : "이제 이 버전에서 작업합니다."),
     ).then((state) => showChanged(state, state.head.commitId), fail),
     branch: (commitId) => setModal({ kind: "branch", commitId }),
     merge: async (commitId) => {
@@ -316,7 +316,7 @@ export function App() {
   const archiveItem = (name: string): MenuItem => {
     const isHead = name === repo.head.branch;
     return {
-      label: isHead ? "▽ Archive branch (in use as HEAD)" : `▽ Archive branch ${name}`,
+      label: isHead ? "▽ Archive branch (현재 버전)" : `▽ Archive branch ${name}`,
       disabled: isHead,
       onSelect: () => api.archiveBranch(projectId, name).then((state) => {
         show(state);
@@ -325,17 +325,17 @@ export function App() {
     };
   };
   const commitMenu = (commitId: string): MenuItem[] => !canChange ? [{ label: "▶ Continue my version", onSelect: () => go(ownId) }] : [
-    { label: "⑂ Merge into HEAD", disabled: commitId === repo.head.commitId, onSelect: () => actions.merge(commitId) },
-    ...checkoutTargets(repo, commitId).map(({ label, target }) => ({ label: `↪ ${label}`, onSelect: () => actions.checkout(target) })),
-    { label: "＋ Create branch here", onSelect: () => actions.branch(commitId) },
+    { label: "⑂ 이 이미지와 합치기", git: "merge", disabled: commitId === repo.head.commitId, onSelect: () => actions.merge(commitId) },
+    ...checkoutTargets(repo, commitId).map(({ git, target }) => ({ label: "↪ 여기서 이어서 작업하기", git, onSelect: () => actions.checkout(target) })),
+    { label: "＋ 다른 방향으로 시도하기", git: "branch", onSelect: () => actions.branch(commitId) },
     ...(canEdit ? branchesAt(repo, commitId).map(archiveItem) : []),
   ];
   const branchMenu = (name: string): MenuItem[] => {
     if (!canChange) return commitMenu("");
     const tip = repo.branches.find((b) => b.name === name)?.commitId;
     return [
-      { label: `↪ Checkout ${name}`, disabled: name === repo.head.branch, onSelect: () => actions.checkout({ branch: name }) },
-      { label: "＋ Create branch here", disabled: !tip, onSelect: () => actions.branch(tip!) },
+      { label: "↪ 여기서 이어서 작업하기", git: `checkout ${name}`, disabled: name === repo.head.branch, onSelect: () => actions.checkout({ branch: name }) },
+      { label: "＋ 다른 방향으로 시도하기", git: "branch", disabled: !tip, onSelect: () => actions.branch(tip!) },
       ...(canEdit ? [archiveItem(name)] : []),
     ];
   };
@@ -361,7 +361,7 @@ export function App() {
           setMenu({ target: { project: repo.project }, x, y });
         }}>⋯</button>}
         <span className={`tag ${repo.head.branch ? "green" : "warn"}`}>
-          {repo.head.branch ?? `detached @ ${short(repo.head.commitId!)}`}
+          {repo.head.branch ?? `브랜치 없음 @ ${short(repo.head.commitId!)}`}
         </span>
         <span className="spacer" />
         {me}
@@ -423,7 +423,7 @@ export function App() {
           commitId={modal.commitId}
           onClose={() => setModal(null)}
           onCreate={async (name, checkout) => {
-            const [state, commitId] = await change(async ({ project }, to) => [await api.createBranch(project.id, name, to(modal.commitId), checkout), to(modal.commitId)] as const, `Created ${name}`);
+            const [state, commitId] = await change(async ({ project }, to) => [await api.createBranch(project.id, name, to(modal.commitId), checkout), to(modal.commitId)] as const, `${name} 브랜치를 만들었습니다.`);
             showChanged(state, commitId);
             setModal(null);
           }}

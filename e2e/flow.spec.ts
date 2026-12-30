@@ -6,7 +6,7 @@ const image = (name: string) => join(import.meta.dirname, name.startsWith("c") ?
 const REQUEST = "A의 실루엣은 유지하고 B의 색상과 재질을 적용해 줘.";
 
 const card = (page: Page, name: RegExp) => page.getByLabel("Commit graph").getByRole("button", { name });
-const inspector = (page: Page) => page.getByLabel("Commit inspector");
+const inspector = (page: Page) => page.getByLabel("선택한 이미지");
 const review = (page: Page) => page.getByLabel("Review", { exact: true });
 const attempts = (page: Page) => page.getByRole("group", { name: "Attempts" }).getByRole("button");
 
@@ -35,7 +35,7 @@ test.afterEach(() => expect(errors).toEqual([]));
 
 async function openDemoMerge(page: Page) {
   await card(page, /violet lacquer/).click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Merge into HEAD" }).click();
+  await page.getByRole("menuitem", { name: "이 이미지와 합치기" }).click();
   await page.getByLabel("Merge request").fill(REQUEST);
 }
 
@@ -70,7 +70,7 @@ test("merge: generate, regenerate with feedback, review an older attempt, approv
   await dialog.getByLabel("Commit message").fill("Asymmetric violet loop");
   await dialog.getByRole("button", { name: "Create merge commit" }).click();
 
-  await expect(card(page, /Asymmetric violet loop, current HEAD/)).toBeVisible();
+  await expect(card(page, /Asymmetric violet loop, 현재 버전/)).toBeVisible();
   await expect(inspector(page)).toContainText(await page.evaluate(() => localStorage.getItem("creative-git-name")!));
   await expect(inspector(page)).toContainText(/A · \w{7} Refine asymmetry/);
   await expect(inspector(page)).toContainText(/B · \w{7} Explore violet/);
@@ -121,7 +121,7 @@ test("cancel, then try again", async ({ page }) => {
 
 test("a pair without mock images fails openly, and an imported candidate can be merged", async ({ page }) => {
   await card(page, /polished metal/).click();
-  await inspector(page).getByRole("button", { name: "Merge into HEAD" }).click();
+  await inspector(page).getByRole("button", { name: "이 이미지와 합치기" }).click();
   await page.getByLabel("Merge request").fill(REQUEST);
   await expect(page.getByText(/이 이미지 쌍에는 준비된 데모 이미지도 없습니다/)).toBeVisible();
   await page.getByRole("button", { name: /✧ Generate/ }).click();
@@ -137,19 +137,19 @@ test("a pair without mock images fails openly, and an imported candidate can be 
   await dialog.getByLabel("Commit message").fill("Imported result");
   await dialog.getByRole("radio", { name: /Current branch \(form-study\)/ }).check();
   await dialog.getByRole("button", { name: "Create merge commit" }).click();
-  await expect(card(page, /Imported result, current HEAD/)).toBeVisible();
+  await expect(card(page, /Imported result, 현재 버전/)).toBeVisible();
   await expect(page.getByText("6 commits · 3 branches")).toBeVisible();
 });
 
 test("detached HEAD needs a branch for new images", async ({ page }) => {
   await card(page, /taller silhouette/).click();
-  await expect(card(page, /asymmetry/)).toHaveAccessibleName(/current HEAD/); // selecting is not checkout
-  await inspector(page).getByRole("button", { name: /detached HEAD/ }).click();
-  await expect(card(page, /taller silhouette/)).toHaveAccessibleName(/current HEAD/);
+  await expect(card(page, /asymmetry/)).toHaveAccessibleName(/현재 버전/); // selecting is not checkout
+  await inspector(page).getByRole("button", { name: /여기서 이어서 작업하기/ }).click();
+  await expect(card(page, /taller silhouette/)).toHaveAccessibleName(/현재 버전/);
 
   await page.getByRole("button", { name: "Import image" }).click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("HEAD is detached");
+  await expect(dialog).toContainText("브랜치가 이어지지 않은");
   await dialog.getByLabel(/^Image/).setInputFiles(image("c1"));
   await dialog.getByLabel("Commit message").fill("From the middle");
   await dialog.getByLabel("New branch name").fill("main");
@@ -157,7 +157,7 @@ test("detached HEAD needs a branch for new images", async ({ page }) => {
   await expect(dialog.getByRole("alert")).toContainText("already exists");
   await dialog.getByLabel("New branch name").fill("side-path");
   await dialog.getByRole("button", { name: "Commit image" }).click();
-  await expect(card(page, /From the middle, current HEAD/)).toBeVisible();
+  await expect(card(page, /From the middle, 현재 버전/)).toBeVisible();
 });
 
 test("a new project starts empty", async ({ page }) => {
@@ -168,16 +168,16 @@ test("a new project starts empty", async ({ page }) => {
   await page.getByLabel("Commit graph").getByRole("button", { name: "Import image" }).click();
   await page.getByRole("dialog").getByLabel(/^Image/).setInputFiles(image("a"));
   await page.getByRole("dialog").getByRole("button", { name: "Commit image" }).click();
-  await expect(card(page, /a, current HEAD/)).toBeVisible();
+  await expect(card(page, /a, 현재 버전/)).toBeVisible();
   await page.reload();
   await expect(page.getByRole("combobox", { name: "Project" })).toContainText("포스터 실험");
-  await expect(card(page, /a, current HEAD/)).toBeVisible();
+  await expect(card(page, /a, 현재 버전/)).toBeVisible();
 });
 
 test("the context menu works from the keyboard", async ({ page }) => {
   await card(page, /violet lacquer/).focus();
   await page.keyboard.press("Shift+F10");
-  await expect(page.getByRole("menuitem", { name: "Merge into HEAD" })).toBeFocused();
+  await expect(page.getByRole("menuitem", { name: "이 이미지와 합치기" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toBeHidden();
   await expect(card(page, /violet lacquer/)).toBeFocused();
@@ -212,14 +212,14 @@ test("an unrelated image starts something new and can be merged", async ({ page 
     await dialog.getByRole("radio", { name: /Start something new/ }).check();
     await dialog.getByLabel("New branch name").fill(branch);
     await dialog.getByRole("button", { name: "Commit image" }).click();
-    await expect(card(page, new RegExp(`${message}, current HEAD`))).toBeVisible();
+    await expect(card(page, new RegExp(`${message}, 현재 버전`))).toBeVisible();
     await expect(inspector(page)).toContainText("starting image");
   };
   await importNew("c1", "Lamp", "lamp");
   await importNew("c2", "Mushroom", "mushroom");
   await expect(page.getByText("7 commits · 5 branches")).toBeVisible();
   await card(page, /Lamp/).click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Merge into HEAD" }).click();
+  await page.getByRole("menuitem", { name: "이 이미지와 합치기" }).click();
   await expect(page.getByLabel("Merge request")).toBeVisible();
 });
 
@@ -331,7 +331,7 @@ test("looking around someone else's project copies nothing", async ({ page, brow
   await page.getByLabel("Branches and sessions").getByRole("button", { name: "bed" }).click();
   await expect(inspector(page)).toContainText("Headboard and blue blanket");
   await expect(inspector(page)).toContainText("Owner");
-  await inspector(page).getByRole("button", { name: "Create branch here" }).click();
+  await inspector(page).getByRole("button", { name: "다른 방향으로 시도하기" }).click();
   await page.keyboard.press("Escape");
   expect(page.url()).toBe(original);
   await expect(page.getByRole("button", { name: "Project actions" })).toHaveCount(0); // no rename or delete
@@ -352,7 +352,7 @@ test("a visitor merges in the owner's project at once, in an own version", async
   const original = page.url();
   await page.getByLabel("Branches and sessions").getByRole("button", { name: "color" }).click();
   const chosen = await inspector(page).getByRole("heading").innerText();
-  await inspector(page).getByRole("button", { name: "Merge into HEAD" }).click();
+  await inspector(page).getByRole("button", { name: "이 이미지와 합치기" }).click();
   await expect(page.getByRole("heading", { name: "Creative Merge" })).toBeVisible();
   await expect(page.getByLabel("Sources and request")).toContainText(chosen); // the same image, in the copy
   await expect(page.getByLabel("Merge request")).toBeEnabled();
@@ -386,7 +386,7 @@ test("an image added to the owner's project goes to an own version, also after a
   await dialog.getByRole("button", { name: "Commit image" }).click();
   await expect(dialog.getByRole("alert")).toContainText("한 번 실패");
   await dialog.getByRole("button", { name: "Commit image" }).click();
-  await expect(card(page, /a1, current HEAD/)).toBeVisible();
+  await expect(card(page, /a1, 현재 버전/)).toBeVisible();
   await expect(page.getByText("11 commits · 5 branches")).toBeVisible();
   expect(forks).toBe(1);
   expect(page.url()).not.toBe(original);
@@ -485,7 +485,7 @@ test("work of the browser-only version is offered and moved", async ({ page }) =
   await expect(page.getByRole("dialog")).toContainText("누구나 볼 수 있게 됩니다");
   await expect(page.getByRole("dialog")).not.toContainText("방문자의 작업으로");
   await page.getByRole("dialog").getByRole("button", { name: "Move to the server" }).click();
-  await expect(card(page, /First vase, current HEAD/)).toBeVisible();
+  await expect(card(page, /First vase, 현재 버전/)).toBeVisible();
   expect(page.url()).toContain(id);
   await page.getByRole("button", { name: "All projects" }).click();
   await expect(page.getByRole("button", { name: "Open Old vase" })).toBeVisible();

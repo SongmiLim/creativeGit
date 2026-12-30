@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
+import { GitTerm } from "./ui";
 
-export type MenuItem = { label: string; onSelect: () => void; disabled?: boolean };
+export type MenuItem = { label: string; git?: string; onSelect: () => void; disabled?: boolean };
 
 export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; items: MenuItem[]; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -38,8 +39,8 @@ export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; it
   return (
     <div ref={ref} className="menu" role="menu" style={style} onKeyDown={onKeyDown}>
       {items.map((item) => (
-        <button key={item.label} role="menuitem" disabled={item.disabled} onClick={() => { onClose(); item.onSelect(); }}>
-          {item.label}
+        <button key={item.label + item.git} role="menuitem" disabled={item.disabled} onClick={() => { onClose(); item.onSelect(); }}>
+          {item.label}{item.git && <GitTerm>{item.git}</GitTerm>}
         </button>
       ))}
     </div>

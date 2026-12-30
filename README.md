@@ -36,7 +36,7 @@ npm run dev      # http://127.0.0.1:5173
 
 ### 사용해 보기
 
-1. **Loop Object Study**를 연다. `form-study`가 HEAD다. 보라색 커밋을 **우클릭 → Merge into HEAD**.
+1. **Loop Object Study**를 연다. `form-study`가 현재 버전이다. 보라색 커밋을 **우클릭 → 이 이미지와 합치기**.
 2. 요청문을 적고 **Generate**. 후보를 A, B와 비교한다.
 3. 마음에 안 드는 점을 적고 **Regenerate**하면 고른 후보에서 고친다. 적지 않으면 같은 조건으로 다시 만든다.
 4. 마음에 드는 시도를 골라 **Approve**. 부모가 둘인 커밋이 생긴다.
