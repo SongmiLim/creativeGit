@@ -83,7 +83,7 @@ export function createHandlers({ root = process.cwd(), env = process.env, adapte
   };
 }
 
-function route(handle: (request: Request) => Promise<unknown>) {
+export function route(handle: (request: Request) => Promise<unknown>) {
   return async (request: Request): Promise<Response> => {
     try {
       // Other websites must not spend this site's quota through a visitor's browser.

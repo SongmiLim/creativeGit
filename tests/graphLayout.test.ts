@@ -3,7 +3,7 @@ import { layoutGraph } from "../src/graphLayout";
 import type { Commit } from "../src/types";
 
 const commit = (id: string, ...parents: string[]): Commit => ({
-  id, parents, assetId: "", message: id, createdAt: "", mergeSessionId: null, acceptedAttemptId: null,
+  id, parents, assetId: "", message: id, createdAt: "", author: "", byOwner: false, mergeSessionId: null, acceptedAttemptId: null,
 });
 const cells = (commits: Commit[]) =>
   Object.fromEntries(layoutGraph(commits).nodes.map((n) => [n.commit.id, [n.column, n.lane]]));

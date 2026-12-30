@@ -1,0 +1,315 @@
+// Merge sessions: attempts, feedback, approval. Records what the engine did.
+//
+// The browser runs the AI steps (POST /api/merge, /api/evaluate) and reports back here: `begin`
+// before, `record` after. Neither touches commits or branches. Only `approve` does.
+import type { Attempt, FeedbackType, Judgment, Session } from "../types.js";
+import { type Database, find, insert, newId, notFound, now, read, refuse, type Tx, update } from "./db.js";
+import {
+  addBranch, addCommit, editProject, getBranch, getCommit, headCommitId, moveBranch, type ProjectRow, requireAsset, setHead, viewProject, type Visitor,
+} from "./repository.js";
+
+export const MAX_TEXT = 4000;
+const MAX_ATTEMPTS = 100; // per session
+const MAX_SESSIONS = 200; // per project
+
+type SessionRow = Omit<Session, "base" | "incoming" | "currentBranchProblem" | "attempts"> & { baseCommitId: string; incomingCommitId: string };
+type AttemptRow = Attempt & { projectId: string; sessionId: string };
+
+function checkText(text: string): string {
+  if (text.length > MAX_TEXT) throw refuse("text_too_long", `Keep the text under ${MAX_TEXT} characters.`, 400);
+  return text;
+}
+
+async function getSession(tx: Tx, id: string): Promise<SessionRow> {
+  const [session] = await find<SessionRow>(tx, "sessions", { id });
+  if (!session) throw notFound("Merge session");
+  return session;
+}
+
+/** Holds the session's project first, so everything read afterwards is current. */
+async function editSession(tx: Tx, who: Visitor, id: string): Promise<{ session: SessionRow; project: ProjectRow }> {
+  const project = await editProject(tx, who, (await getSession(tx, id)).projectId);
+  return { session: await getSession(tx, id), project };
+}
+
+async function openSession(tx: Tx, who: Visitor, id: string) {
+  const found = await editSession(tx, who, id);
+  const { status } = found.session;
+  if (status === "approved" || status === "cancelled") throw refuse("session_closed", `This merge session is already ${status}.`);
+  return found;
+}
+
+async function idleSession(tx: Tx, who: Visitor, id: string) {
+  const found = await openSession(tx, who, id);
+  if (found.session.status === "running") throw refuse("already_running", "A candidate is already being generated.");
+  return found;
+}
+
+async function getAttempt(tx: Tx, sessionId: string, id: string): Promise<AttemptRow> {
+  const [attempt] = await find<AttemptRow>(tx, "attempts", { sessionId, id });
+  if (!attempt) throw notFound("Attempt");
+  return attempt;
+}
+
+const attemptsOf = (tx: Tx, sessionId: string) => find<AttemptRow>(tx, "attempts", { sessionId }, "order by number");
+const putSession = (tx: Tx, id: string, changes: Partial<SessionRow>) => update(tx, "sessions", { id }, { ...changes, updatedAt: now() });
+const putAttempt = (tx: Tx, id: string, changes: Partial<AttemptRow>) => update(tx, "attempts", { id }, changes);
+
+async function addAttempt(
+  tx: Tx, session: SessionRow, fields: Pick<Attempt, "mode" | "status" | "userIntent"> & Partial<Attempt>,
+): Promise<string> {
+  const number = (await attemptsOf(tx, session.id)).length + 1;
+  if (number > MAX_ATTEMPTS) throw refuse("too_many", `A merge can hold ${MAX_ATTEMPTS} attempts.`);
+  const id = fields.id ?? newId();
+  await insert(tx, "attempts", {
+    usedFeedbackIds: [], inputAssetIds: [], isMock: false, draftNote: "", createdAt: now(), feedback: [],
+    ...fields, id, number, sessionId: session.id, projectId: session.projectId,
+  });
+  return id;
+}
+
+/** Why the merge may not go into the starting branch, or null if it may. */
+async function currentBranchProblem(tx: Tx, session: SessionRow, project: ProjectRow): Promise<string | null> {
+  const name = session.startBranch;
+  if (!name) return "HEAD was detached when this merge started.";
+  if (project.headBranch !== name) return `${name} is no longer checked out.`;
+  if ((await getBranch(tx, session.projectId, name)).commitId !== session.startTip) return `${name} has new commits since this merge started.`;
+  return null;
+}
+
+export type BeginRequest = {
+  attemptId: string; // chosen by the browser, which marks it as its own before asking
+  /**
+   * initial:    the current request, from A and B
+   * regenerate: the recorded request, images and feedback of `sourceAttemptId` again
+   * revise:     the current request plus feedback, starting from `sourceAttemptId`
+   */
+  mode: "initial" | "regenerate" | "revise";
+  sourceAttemptId?: string;
+  feedback?: string;
+  feedbackType?: FeedbackType;
+};
+/** What the engine needs for this attempt. */
+export type Job = { inputAssetIds: string[]; userIntent: string; feedback: string[]; sequence: number; session: Session };
+
+/** What the browser may report about an attempt it ran. */
+export type Outcome = Partial<
+  Pick<Attempt, "assetId" | "isMock" | "model" | "parameters" | "seed" | "actualPrompt" | "plan" | "cost" | "config" | "evaluation" | "error" | "durationMs">
+>;
+
+export class Merges {
+  constructor(private db: Database) {}
+
+  // --- session --------------------------------------------------------------
+
+  async start(who: Visitor, projectId: string, incomingCommitId: string): Promise<Session> {
+    const id = await this.db.transaction(async (tx) => {
+      const project = await editProject(tx, who, projectId);
+      await getCommit(tx, projectId, incomingCommitId);
+      const base = await headCommitId(tx, project);
+      if (!base) throw refuse("no_commit", "Commit an image before merging.");
+      if (base === incomingCommitId) throw refuse("same_commit", "Choose a commit other than HEAD.");
+      if ((await find(tx, "sessions", { projectId })).length >= MAX_SESSIONS) throw refuse("too_many", `A project can hold ${MAX_SESSIONS} merges.`);
+      const session = {
+        id: newId(), projectId, baseCommitId: base, incomingCommitId, startBranch: project.headBranch, startTip: base,
+        userIntent: "", status: "draft", createdAt: now(), updatedAt: now(),
+      };
+      await insert(tx, "sessions", session);
+      return session.id;
+    });
+    return this.detail(who, id);
+  }
+
+  async update(who: Visitor, sessionId: string, patch: { userIntent?: string; selectedAttemptId?: string }): Promise<Session> {
+    await this.db.transaction(async (tx) => {
+      await openSession(tx, who, sessionId);
+      if (patch.userIntent !== undefined) checkText(patch.userIntent);
+      if (patch.selectedAttemptId !== undefined) await getAttempt(tx, sessionId, patch.selectedAttemptId);
+      await putSession(tx, sessionId, patch);
+    });
+    return this.detail(who, sessionId);
+  }
+
+  async abandon(who: Visitor, sessionId: string): Promise<Session> {
+    await this.db.transaction(async (tx) => {
+      await idleSession(tx, who, sessionId);
+      await putSession(tx, sessionId, { status: "cancelled" });
+    });
+    return this.detail(who, sessionId);
+  }
+
+  // --- attempts -------------------------------------------------------------
+
+  /** Records that an attempt starts, before anything is spent on it. */
+  async begin(who: Visitor, sessionId: string, request: BeginRequest): Promise<Job> {
+    const job = await this.db.transaction(async (tx) => {
+      const { session } = await idleSession(tx, who, sessionId);
+      const { mode, attemptId } = request;
+      const source = request.sourceAttemptId ? await getAttempt(tx, sessionId, request.sourceAttemptId) : null;
+      let userIntent = session.userIntent.trim();
+      let parentAttemptId: string | null = null;
+      let repeatedAttemptId: string | null = null;
+      let usedFeedbackIds: string[] = [];
+      if (mode !== "initial" && !source) throw refuse("source_required", "Choose an attempt first.", 400);
+      if (mode === "regenerate") {
+        if (source!.mode === "import") throw refuse("nothing_to_repeat", "An imported image cannot be regenerated.");
+        ({ userIntent, parentAttemptId, usedFeedbackIds } = source!);
+        repeatedAttemptId = source!.id;
+      } else if (mode === "revise") {
+        const text = checkText(request.feedback?.trim() ?? "");
+        if (source!.status !== "succeeded") throw refuse("no_candidate", "Choose a finished candidate to revise.");
+        if (!text) throw refuse("feedback_required", "Write feedback before revising.", 400);
+        const entry = { id: newId(), type: request.feedbackType ?? "correction", criterionId: null, judgment: null, text, createdAt: now() };
+        await putAttempt(tx, source!.id, { draftNote: "", feedback: [...source!.feedback, entry] });
+        parentAttemptId = source!.id;
+        usedFeedbackIds = [entry.id];
+      }
+      if (!userIntent) throw refuse("intent_required", "Describe how A and B should be merged.", 400);
+
+      const attempts = await attemptsOf(tx, sessionId);
+      const all = attempts.flatMap((a) => a.feedback);
+      const feedback = usedFeedbackIds.map((id) => all.find((f) => f.id === id)!.text);
+      const sequence = attempts.filter((a) => a.status === "succeeded" && a.mode !== "import").length;
+      const inputAssetIds = [
+        (await getCommit(tx, session.projectId, session.baseCommitId)).assetId,
+        (await getCommit(tx, session.projectId, session.incomingCommitId)).assetId,
+        ...(parentAttemptId ? [(await getAttempt(tx, sessionId, parentAttemptId)).assetId!] : []),
+      ];
+      await addAttempt(tx, session, { id: attemptId, mode, status: "running", userIntent, parentAttemptId, repeatedAttemptId, usedFeedbackIds, inputAssetIds });
+      await putSession(tx, sessionId, { status: "running", selectedAttemptId: attemptId });
+      return { inputAssetIds, userIntent, feedback, sequence };
+    });
+    return { ...job, session: await this.detail(who, sessionId) };
+  }
+
+  /**
+   * Stores what the engine returned; `finalStatus` also ends the attempt. A cancelled attempt keeps
+   * that status, but its results are still recorded. A finished one can no longer be changed.
+   */
+  async record(who: Visitor, sessionId: string, attemptId: string, outcome: Outcome, finalStatus?: "succeeded" | "failed"): Promise<Session> {
+    await this.db.transaction(async (tx) => {
+      const { session } = await editSession(tx, who, sessionId);
+      const current = await getAttempt(tx, sessionId, attemptId);
+      if (current.mode === "import" || (current.status !== "running" && current.status !== "cancelled")) {
+        throw refuse("already_finished", "This attempt is already finished.");
+      }
+      if (outcome.assetId) {
+        if (current.assetId) throw refuse("already_finished", "This attempt already has an image.");
+        await requireAsset(tx, session.projectId, outcome.assetId);
+      }
+      const finishes = finalStatus && current.status === "running";
+      if (finishes && finalStatus === "succeeded" && !(outcome.assetId ?? current.assetId)) throw refuse("no_image", "A finished attempt needs an image.", 400);
+      await putAttempt(tx, attemptId, { ...outcome, ...(finishes && { status: finalStatus }) });
+      if (finishes) await putSession(tx, sessionId, { status: finalStatus === "succeeded" ? "review" : "error" });
+    });
+    return this.detail(who, sessionId);
+  }
+
+  /**
+   * Ends an attempt whose tab was closed. The browser that started it asks for this. It is never
+   * rerun by itself, because the call may already have used AI quota.
+   */
+  async recover(who: Visitor, sessionId: string, attemptId: string): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      await editSession(tx, who, sessionId);
+      const attempt = await getAttempt(tx, sessionId, attemptId);
+      if (attempt.status !== "running") return;
+      const hasImage = attempt.assetId !== null;
+      await putAttempt(tx, attemptId, {
+        status: hasImage ? "succeeded" : "failed",
+        error: hasImage ? "평가가 끝나기 전에 페이지가 닫혔습니다. 이미지는 저장됐습니다." : "생성이 끝나기 전에 페이지가 닫혔습니다.",
+      });
+      await putSession(tx, sessionId, { status: hasImage ? "review" : "error" });
+    });
+  }
+
+  async cancelAttempt(who: Visitor, sessionId: string, attemptId: string): Promise<Session> {
+    await this.db.transaction(async (tx) => {
+      await editSession(tx, who, sessionId);
+      if ((await getAttempt(tx, sessionId, attemptId)).status !== "running") throw refuse("not_running", "This attempt is no longer running.");
+      await putAttempt(tx, attemptId, { status: "cancelled" });
+      const hasCandidate = (await attemptsOf(tx, sessionId)).some((a) => a.status === "succeeded");
+      await putSession(tx, sessionId, { status: hasCandidate ? "review" : "draft" });
+    });
+    return this.detail(who, sessionId);
+  }
+
+  async importCandidate(who: Visitor, sessionId: string, assetId: string): Promise<Session> {
+    await this.db.transaction(async (tx) => {
+      const { session } = await idleSession(tx, who, sessionId);
+      await requireAsset(tx, session.projectId, assetId);
+      const id = await addAttempt(tx, session, { mode: "import", status: "succeeded", userIntent: session.userIntent, assetId });
+      await putSession(tx, sessionId, { status: "review", selectedAttemptId: id });
+    });
+    return this.detail(who, sessionId);
+  }
+
+  async saveNote(who: Visitor, sessionId: string, attemptId: string, draftNote: string): Promise<Session> {
+    checkText(draftNote);
+    await this.db.transaction(async (tx) => {
+      await openSession(tx, who, sessionId);
+      await getAttempt(tx, sessionId, attemptId);
+      await putAttempt(tx, attemptId, { draftNote });
+    });
+    return this.detail(who, sessionId);
+  }
+
+  /** Changing one's mind adds an entry; the latest one counts. `null` means "not reviewed". */
+  async judge(who: Visitor, sessionId: string, attemptId: string, criterionId: string, judgment: Judgment | null): Promise<Session> {
+    await this.db.transaction(async (tx) => {
+      await openSession(tx, who, sessionId);
+      const attempt = await getAttempt(tx, sessionId, attemptId);
+      if (!attempt.config?.rubric?.criteria.some((c) => c.id === criterionId)) throw notFound("Criterion");
+      const entry = { id: newId(), type: "judgment" as const, criterionId, judgment, text: "", createdAt: now() };
+      await putAttempt(tx, attemptId, { feedback: [...attempt.feedback, entry] });
+    });
+    return this.detail(who, sessionId);
+  }
+
+  // --- approval -------------------------------------------------------------
+
+  /** Creates the two-parent commit. `newBranch = null` merges into the starting branch. */
+  async approve(who: Visitor, sessionId: string, attemptId: string, message: string, author: string, newBranch: string | null): Promise<Session> {
+    await this.db.transaction(async (tx) => {
+      const { session, project } = await idleSession(tx, who, sessionId);
+      const { projectId } = session;
+      const attempt = await getAttempt(tx, sessionId, attemptId);
+      if (attempt.status !== "succeeded") throw refuse("no_candidate", "Choose a finished candidate to approve.");
+      if (newBranch === null) {
+        const problem = await currentBranchProblem(tx, session, project);
+        if (problem) throw refuse("branch_moved", `${problem} Save to a new branch instead.`);
+      }
+      const commitId = await addCommit(tx, projectId, {
+        assetId: attempt.assetId!, parents: [session.baseCommitId, session.incomingCommitId], message, author, byOwner: who.isOwner,
+        mergeSessionId: sessionId, acceptedAttemptId: attemptId,
+      });
+      let branch = session.startBranch!;
+      if (newBranch === null) await moveBranch(tx, projectId, branch, session.startTip, commitId);
+      else branch = await addBranch(tx, projectId, newBranch, commitId);
+      await setHead(tx, projectId, { branch });
+      await putSession(tx, sessionId, { status: "approved", selectedAttemptId: attemptId, mergedCommitId: commitId });
+    });
+    return this.detail(who, sessionId);
+  }
+
+  // --- reading --------------------------------------------------------------
+
+  detail(who: Visitor, sessionId: string): Promise<Session> {
+    return read(this.db, async (tx) => {
+      const row = await getSession(tx, sessionId);
+      const project = await viewProject(tx, who, row.projectId);
+      const { baseCommitId, incomingCommitId, ...session } = row;
+      const source = async (id: string) => {
+        const { assetId, message } = await getCommit(tx, row.projectId, id);
+        return { id, assetId, message };
+      };
+      return {
+        ...session,
+        base: await source(baseCommitId),
+        incoming: await source(incomingCommitId),
+        currentBranchProblem: await currentBranchProblem(tx, row, project),
+        attempts: (await attemptsOf(tx, sessionId)).map(({ sessionId: _, projectId: __, ...attempt }) => attempt),
+      };
+    });
+  }
+}

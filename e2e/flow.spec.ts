@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const image = (name: string) => join(import.meta.dirname, name.startsWith("c") ? "../server/mock-images" : "../public/demo", `${name}.jpg`);
+const image = (name: string) => join(import.meta.dirname, name.startsWith("c") ? "../server/mock-images" : "../samples/loop", `${name}.jpg`);
 const REQUEST = "A의 실루엣은 유지하고 B의 색상과 재질을 적용해 줘.";
 
 const card = (page: Page, name: RegExp) => page.getByLabel("Commit graph").getByRole("button", { name });
@@ -10,11 +10,20 @@ const inspector = (page: Page) => page.getByLabel("Commit inspector");
 const review = (page: Page) => page.getByLabel("Review", { exact: true });
 const attempts = (page: Page) => page.getByRole("group", { name: "Attempts" }).getByRole("button");
 
+/** From the first screen: makes this browser's own copy of a sample and opens it. */
+async function fork(page: Page, name: string) {
+  await page.getByRole("region", { name: "Featured projects" }).getByRole("button", { name: `Actions for ${name}` }).click();
+  await page.getByRole("menuitem", { name: "Fork" }).click();
+  await expect(page.getByRole("button", { name: "Import image" })).toBeVisible();
+}
+const sign = (page: Page) => page.getByRole("dialog").getByLabel("Your name").fill("Kim");
+
 let errors: string[];
 test.beforeEach(async ({ page }) => {
   errors = [];
   page.on("pageerror", (error) => errors.push(String(error)));
   await page.goto("/");
+  await fork(page, "Loop Object Study");
   await expect(card(page, /violet lacquer/)).toBeVisible();
 });
 test.afterEach(() => expect(errors).toEqual([]));
@@ -53,9 +62,11 @@ test("merge: generate, revise, review an older attempt, approve", async ({ page 
   await review(page).getByRole("button", { name: "Approve attempt 2" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Commit message").fill("Asymmetric violet loop");
+  await sign(page);
   await dialog.getByRole("button", { name: "Create merge commit" }).click();
 
   await expect(card(page, /Asymmetric violet loop, current HEAD/)).toBeVisible();
+  await expect(inspector(page)).toContainText("Kim");
   await expect(inspector(page)).toContainText(/A · \w{7} Refine asymmetry/);
   await expect(inspector(page)).toContainText(/B · \w{7} Explore violet/);
   await expect(page.getByText("6 commits · 4 branches")).toBeVisible();
@@ -104,6 +115,7 @@ test("a pair without mock images fails openly, and an imported candidate can be 
   await review(page).getByRole("button", { name: "Approve attempt 2" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Commit message").fill("Imported result");
+  await sign(page);
   await dialog.getByRole("radio", { name: /Current branch \(form-study\)/ }).check();
   await dialog.getByRole("button", { name: "Create merge commit" }).click();
   await expect(card(page, /Imported result, current HEAD/)).toBeVisible();
@@ -121,6 +133,7 @@ test("detached HEAD needs a branch for new images", async ({ page }) => {
   await expect(dialog).toContainText("HEAD is detached");
   await dialog.getByLabel(/^Image/).setInputFiles(image("c1"));
   await dialog.getByLabel("Commit message").fill("From the middle");
+  await sign(page);
   await dialog.getByLabel("New branch name").fill("main");
   await dialog.getByRole("button", { name: "Commit image" }).click();
   await expect(dialog.getByRole("alert")).toContainText("already exists");
@@ -136,6 +149,7 @@ test("a new project starts empty", async ({ page }) => {
   await expect(page.getByText("No commits yet")).toBeVisible();
   await page.getByLabel("Commit graph").getByRole("button", { name: "Import image" }).click();
   await page.getByRole("dialog").getByLabel(/^Image/).setInputFiles(image("a"));
+  await sign(page);
   await page.getByRole("dialog").getByRole("button", { name: "Commit image" }).click();
   await expect(card(page, /a, current HEAD/)).toBeVisible();
   await page.reload();
@@ -177,6 +191,7 @@ test("an unrelated image starts something new and can be merged", async ({ page 
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel(/^Image/).setInputFiles(image(name));
     await dialog.getByLabel("Commit message").fill(message);
+    await sign(page);
     await expect(dialog.getByRole("radio", { name: /Continue from the current version/ })).toBeChecked();
     await dialog.getByRole("radio", { name: /Start something new/ }).check();
     await dialog.getByLabel("New branch name").fill(branch);
@@ -288,4 +303,89 @@ test("the project log downloads", async ({ page }) => {
   const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Export project log" }).click()]);
   const log = JSON.parse(readFileSync(await download.path(), "utf8"));
   expect(log.commits).toHaveLength(5);
+});
+
+test("the first screen lists projects; someone else's opens for viewing only", async ({ page, browser }) => {
+  const url = page.url(); // this browser's fork
+  await page.getByRole("button", { name: "All projects" }).click();
+  await expect(page.getByRole("region", { name: "Your projects" }).getByRole("article")).toHaveCount(1);
+  await page.getByRole("button", { name: "Open 3D House" }).click();
+  await expect(page.getByText("10 commits · 5 branches")).toBeVisible();
+  await expect(page.getByText("View only")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Import image" })).toHaveCount(0);
+  await page.getByLabel("Branches and sessions").getByRole("button", { name: "bed" }).click();
+  await expect(inspector(page)).toContainText("Headboard and blue blanket");
+  await expect(inspector(page)).toContainText("Owner");
+  await expect(inspector(page).getByRole("button", { name: /Merge|Checkout|Create branch/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "Fork to edit" }).click();
+  await expect(page.getByRole("button", { name: "Import image" })).toBeVisible();
+  await expect(page.getByText("10 commits · 5 branches")).toBeVisible();
+
+  const other = await (await browser.newContext()).newPage();
+  await other.goto(url);
+  await expect(other.getByText("5 commits · 3 branches")).toBeVisible();
+  await expect(other.getByText("View only")).toBeVisible();
+  await other.context().close();
+});
+
+test("a project is renamed and deleted from its menu", async ({ page }) => {
+  await page.getByRole("button", { name: "Project actions" }).click();
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  await page.getByRole("dialog").getByLabel("Project name").fill("Renamed study");
+  await page.getByRole("dialog").getByRole("button", { name: "Rename" }).click();
+  await expect(page.getByRole("combobox", { name: "Project" }).locator("option:checked")).toHaveText("Renamed study");
+  await page.getByRole("button", { name: "Project actions" }).click();
+  await page.getByRole("menuitem", { name: "Delete project" }).click();
+  await expect(page.getByRole("dialog")).toContainText("cannot be undone");
+  await page.getByRole("dialog").getByRole("button", { name: "Delete project" }).click();
+  await expect(page.getByRole("heading", { name: "Projects", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open Renamed study" })).toHaveCount(0);
+});
+
+test("the owner's key is taken from the address and unlocks the samples", async ({ browser, baseURL }) => {
+  const page = await (await browser.newContext()).newPage();
+  await page.goto(`${baseURL}/#owner=${"e2e-owner-key-".padEnd(43, "0")}`);
+  await expect(page.getByRole("region", { name: "Your projects" }).getByRole("button", { name: "Open 3D House" })).toBeVisible();
+  expect(page.url()).not.toContain("owner");
+  await page.getByRole("button", { name: "Actions for 3D House" }).first().click();
+  await expect(page.getByRole("menuitem", { name: "Rename" })).toBeVisible();
+  await page.context().close();
+});
+
+test("work of the browser-only version is offered and moved", async ({ page }) => {
+  const id = "ab".repeat(16);
+  await page.evaluate(async ([projectId, data]) => {
+    const blob = await (await fetch(data!)).blob();
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const open = indexedDB.open("creative-git", 1);
+      open.onupgradeneeded = () => {
+        for (const name of ["projects", "assets"]) open.result.createObjectStore(name, { keyPath: "id" });
+        for (const name of ["commits", "sessions"]) open.result.createObjectStore(name, { keyPath: "id" }).createIndex("project", "projectId");
+        open.result.createObjectStore("branches", { keyPath: ["projectId", "key"] }).createIndex("project", "projectId");
+        open.result.createObjectStore("attempts", { keyPath: "id" }).createIndex("session", "sessionId");
+      };
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    const createdAt = "2026-12-28T00:00:00.000Z";
+    const tx = db.transaction(["projects", "assets", "commits", "branches"], "readwrite");
+    tx.objectStore("projects").add({ id: projectId, name: "Old vase", isDemo: false, archived: false, headBranch: "main", headCommit: null, createdAt });
+    tx.objectStore("assets").add({ id: hash, mime: "image/jpeg", width: 1, height: 1, bytes: blob.size, blob, thumb: blob, createdAt });
+    tx.objectStore("commits").add({ id: "cd".repeat(16), projectId, seq: 1, assetId: hash, parents: [], message: "First vase", createdAt, mergeSessionId: null, acceptedAttemptId: null });
+    tx.objectStore("branches").add({ projectId, key: "main", name: "main", commitId: "cd".repeat(16), createdAt });
+    await new Promise((resolve) => (tx.oncomplete = resolve));
+    db.close();
+  }, [id, `data:image/jpeg;base64,${readFileSync(image("a1")).toString("base64")}`]);
+
+  await page.getByRole("button", { name: "All projects" }).click();
+  await page.getByRole("button", { name: "Move work from this browser (1)" }).click();
+  await expect(page.getByRole("dialog")).toContainText("누구나 볼 수 있게 됩니다");
+  await sign(page);
+  await page.getByRole("dialog").getByRole("button", { name: "Move to the server" }).click();
+  await expect(card(page, /First vase, current HEAD/)).toBeVisible();
+  expect(page.url()).toContain(id);
+  await page.getByRole("button", { name: "All projects" }).click();
+  await expect(page.getByRole("button", { name: "Open Old vase" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Move work/ })).toHaveCount(0);
 });

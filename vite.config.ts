@@ -3,16 +3,32 @@ import react from "@vitejs/plugin-react";
 import { type Connect, loadEnv, type Plugin } from "vite";
 import { defineConfig } from "vitest/config";
 import { createHandlers } from "./server/handlers";
+import { createStore } from "./server/store/handler";
+import { installSamples } from "./server/store/samples";
 
-/** Runs the same /api handlers as Vercel, inside `npm run dev` and `npm run preview`. */
+/**
+ * Runs the same /api handlers as Vercel, inside `npm run dev` and `npm run preview`. Projects are kept
+ * in a database of their own in .local/, never in the real one, even if .env names it.
+ */
 function localApi(env: Record<string, string | undefined>): Plugin {
   const { status, merge, evaluate } = createHandlers({ env });
   const routes: Record<string, (request: Request) => Promise<Response>> = {
     "GET /api/status": status, "POST /api/merge": merge, "POST /api/evaluate": evaluate,
   };
+  const openStore = async () => {
+    const { localDatabase, localImages } = await import("./server/store/local"); // not needed to build the site
+    const folder = env.CREATIVE_GIT_LOCAL_STORE === "memory" ? undefined : ".local";
+    const images = localImages(folder);
+    const store = createStore({ db: await localDatabase(folder), images, ownerKey: env.OWNER_KEY, dailyProjects: 1000 });
+    await installSamples(store);
+    routes["POST /api/store"] = store.handle;
+    return images;
+  };
+  let opening: ReturnType<typeof openStore> | undefined;
   const serve = async (req: IncomingMessage, res: ServerResponse, next: Connect.NextFunction) => {
     if (!req.url?.startsWith("/api/")) return next();
-    const handler = routes[`${req.method} ${req.url.split("?")[0]}`];
+    const images = await (opening ??= openStore());
+    const handler = req.url.startsWith("/api/local-images/") ? images.serve : routes[`${req.method} ${req.url.split("?")[0]}`];
     if (!handler) return void res.writeHead(404).end();
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk);
@@ -20,7 +36,7 @@ function localApi(env: Record<string, string | undefined>): Plugin {
       new Request(`http://${req.headers.host}${req.url}`, {
         method: req.method,
         headers: Object.entries(req.headers).filter((h): h is [string, string] => typeof h[1] === "string"),
-        body: req.method === "POST" ? Buffer.concat(chunks) : undefined,
+        body: chunks.length ? Buffer.concat(chunks) : undefined,
       }),
     );
     res.writeHead(response.status, Object.fromEntries(response.headers)).end(Buffer.from(await response.arrayBuffer()));

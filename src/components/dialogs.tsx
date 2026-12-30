@@ -1,4 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { api, type CommitTarget } from "../api";
+import { authorName } from "../store/client";
+import type { LocalSummary } from "../store/local";
 import type { RepoState } from "../types";
 import { fileProblem, IMAGE_TYPES, unusedName } from "../util";
 import { Dialog } from "./ui";
@@ -56,7 +59,11 @@ export function BranchDialog({ repo, commitId, onCreate, onClose }: {
   );
 }
 
-export type CommitTarget = { message: string; branch: string; expectedTip: string | null; createBranch: boolean };
+/** Written into the commit, like Git's user.name. Remembered in this browser. */
+export function AuthorField({ value, onChange }: { value: string; onChange: (name: string) => void }) {
+  return <label>Your name<input value={value} maxLength={40} required placeholder="Shown on your commits" autoComplete="nickname" onChange={(e) => onChange(e.target.value)} /></label>;
+}
+const PUBLIC_NOTICE = "올린 이미지는 이 사이트에 온 누구나 볼 수 있습니다. 개인적인 이미지는 올리지 마세요.";
 
 export function ImportDialog({ repo, onCommit, onClose }: {
   repo: RepoState;
@@ -67,6 +74,7 @@ export function ImportDialog({ repo, onCommit, onClose }: {
   const [file, setFile] = useState<File | null>(null);
   const [url, setUrl] = useState("");
   const [message, setMessage] = useState("");
+  const [author, setAuthor] = useState(authorName.get);
   const [destination, setDestination] = useState<"head" | "new" | "existing" | "root">(headBranch ? "head" : "new");
   const [newName, setNewName] = useState(unusedName(repo, "exploration"));
   const [existing, setExisting] = useState("");
@@ -82,15 +90,15 @@ export function ImportDialog({ repo, onCommit, onClose }: {
     const problem = file ? fileProblem(file) : "Choose an image.";
     if (problem) throw new Error(problem);
     if (destination === "root") {
-      await onCommit(file!, { message, branch: newName, expectedTip: null, createBranch: true });
+      await onCommit(file!, { message, author, branch: newName, expectedTip: null, createBranch: true });
     } else if (headBranch) {
-      await onCommit(file!, { message, branch: headBranch, expectedTip: headCommit, createBranch: false });
+      await onCommit(file!, { message, author, branch: headBranch, expectedTip: headCommit, createBranch: false });
     } else if (destination === "new") {
-      await onCommit(file!, { message, branch: newName, expectedTip: headCommit, createBranch: true });
+      await onCommit(file!, { message, author, branch: newName, expectedTip: headCommit, createBranch: true });
     } else {
       const target = repo.branches.find((b) => b.name === existing);
       if (!target) throw new Error("Choose a branch.");
-      await onCommit(file!, { message, branch: target.name, expectedTip: target.commitId, createBranch: false });
+      await onCommit(file!, { message, author, branch: target.name, expectedTip: target.commitId, createBranch: false });
     }
   });
 
@@ -113,6 +121,7 @@ export function ImportDialog({ repo, onCommit, onClose }: {
         </label>
         {file && url && <img className="dialog-preview" src={url} alt="Selected file" />}
         <label>Commit message<input value={message} maxLength={200} onChange={(e) => setMessage(e.target.value)} /></label>
+        <AuthorField value={author} onChange={setAuthor} />
         {headCommit && (
           <fieldset>
             <legend>Save to</legend>
@@ -134,20 +143,50 @@ export function ImportDialog({ repo, onCommit, onClose }: {
             {(destination === "new" || destination === "root") && <input aria-label="New branch name" value={newName} maxLength={40} onChange={(e) => setNewName(e.target.value)} />}
           </fieldset>
         )}
+        <p className="note" lang="ko">{PUBLIC_NOTICE}</p>
         <Footer busy={busy} error={error} label="Commit image" onClose={onClose} disabled={!file} />
       </form>
     </Dialog>
   );
 }
 
-export function ProjectDialog({ onCreate, onClose }: { onCreate: (name: string) => Promise<void>; onClose: () => void }) {
-  const [name, setName] = useState("");
-  const { error, busy, submit } = useSubmit(() => onCreate(name));
+/** Creates a project, or renames the one called `current`. */
+export function ProjectDialog({ current, onSave, onClose }: { current?: string; onSave: (name: string) => Promise<void>; onClose: () => void }) {
+  const [name, setName] = useState(current ?? "");
+  const { error, busy, submit } = useSubmit(() => onSave(name));
   return (
-    <Dialog title="New project" onClose={onClose}>
+    <Dialog title={current ? "Rename project" : "New project"} onClose={onClose}>
       <form onSubmit={submit}>
         <label>Project name<input autoFocus value={name} maxLength={80} onChange={(e) => setName(e.target.value)} /></label>
-        <Footer busy={busy} error={error} label="Create project" onClose={onClose} />
+        <Footer busy={busy} error={error} label={current ? "Rename" : "Create project"} onClose={onClose} />
+      </form>
+    </Dialog>
+  );
+}
+
+/** Copies a project of the earlier, browser-only version to the server. */
+export function MoveDialog({ projects, onMoved, onClose }: { projects: LocalSummary[]; onMoved: (id: string) => void; onClose: () => void }) {
+  const [id, setId] = useState(projects[0]?.id ?? "");
+  const [author, setAuthor] = useState(authorName.get);
+  const [progress, setProgress] = useState("");
+  const { error, busy, submit } = useSubmit(async () => {
+    await api.moveToServer(id, author, (done, total) => setProgress(`${done} / ${total} images`));
+    authorName.set(author);
+    onMoved(id);
+  });
+  return (
+    <Dialog title="Move work from this browser" onClose={onClose}>
+      <form onSubmit={submit}>
+        <p lang="ko">예전에 이 브라우저에만 저장한 작업입니다. 고른 프로젝트의 이미지, 요청문, 병합 기록이 서버로 복사되고 <b>누구나 볼 수 있게 됩니다.</b> 브라우저의 원본은 지우지 않습니다.</p>
+        <fieldset>
+          <legend>Project</legend>
+          {projects.map((p) => (
+            <label key={p.id} className="check"><input type="radio" name="project" checked={id === p.id} onChange={() => setId(p.id)} /> {p.name} ({p.commitCount} commits)</label>
+          ))}
+        </fieldset>
+        <AuthorField value={author} onChange={setAuthor} />
+        {busy && progress && <p className="hint" role="status">{progress}</p>}
+        <Footer busy={busy} error={error} label="Move to the server" onClose={onClose} />
       </form>
     </Dialog>
   );

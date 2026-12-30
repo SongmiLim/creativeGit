@@ -8,27 +8,31 @@
 브라우저 ─────────────────────────────────────────────
   화면 (src/components, src/merge)
    └─ api.ts
-       ├─ store/repository.ts    커밋, 브랜치, HEAD         ← AI를 전혀 모른다
-       ├─ store/merges.ts        세션, 시도, 피드백, 승인   ← 기록과 규칙
-       ├─ store/assets.ts        이미지 검증, 축소
-       ├─ store/db.ts            IndexedDB, 트랜잭션
-       └─ store/engineClient.ts  서버 호출. 이미지가 밖으로 나가는 유일한 곳
+       ├─ store/client.ts        이력 요청, 이미지 올리기, 브라우저 열쇠와 이름
+       ├─ store/generate.ts      생성 한 번의 진행: 시작 기록 → AI → 이미지 저장 → 결과 기록
+       ├─ store/assets.ts        이미지 확인, 축소
+       ├─ store/local.ts         예전 IndexedDB 작업을 읽어 서버로 옮김
+       └─ store/engineClient.ts  AI 단계 호출
                 │
 Vercel 함수 ────▼─────────────────────────────────────
-  api/{status,merge,evaluate}.ts   경로만 연결
-   └─ server/handlers.ts     입력 검사, 모드 선택, 호출 제한
-       └─ server/engine.ts   단계 실행              ← 이력을 모르고, 아무것도 저장하지 않는다
-           └─ server/adapters/{mock,cloudflare}.ts
+  api/store.ts ─▶ server/store/handler.ts     입력 검사, 누구인지 확인
+                   ├─ repository.ts   프로젝트, 커밋, 브랜치, HEAD   ← AI를 전혀 모른다
+                   ├─ merges.ts       세션, 시도, 피드백, 승인
+                   ├─ assets.ts       용량 제한, 올린 파일 확인, 프로젝트 삭제
+                   ├─ copies.ts       Fork, 예시, 예전 작업 옮기기
+                   └─ db.ts, postgres.ts, images.ts   Supabase 연결
+  api/{status,merge,evaluate}.ts ─▶ server/handlers.ts ─▶ engine.ts ─▶ adapters/
+                                    AI 호출. 이력을 모르고 아무것도 저장하지 않는다
 ```
 
 **왜 이렇게 나눴나**
 
-- **이력은 브라우저, AI는 서버.** DB와 로그인 없이 누구나 쓸 수 있고, API 키는 서버에만 있다.
-- **Repository와 Merge를 분리**해서 AI가 실패하거나 서버가 꺼져도 버전 관리는 동작한다.
+- **이력은 서버의 DB.** 만든 과정을 누구나 볼 수 있고, 규칙을 DB가 지킨다. 자세한 내용은 [STORAGE_DESIGN](STORAGE_DESIGN.md)에 있다.
+- **Repository와 Merge를 분리**해서 AI가 실패해도 버전 관리는 동작한다.
 - **Engine은 상태가 없다.** 이미지와 글을 받아 결과만 돌려주므로 커밋이나 브랜치를 바꿀 방법이 없다.
 - **설정을 파일로 분리**해서 코드를 고치지 않고 실험한다.
 
-로컬에서는 `vite.config.ts`가 같은 `server/handlers.ts`를 실행한다. 로컬과 배포본의 API 코드는 하나다.
+로컬에서는 `vite.config.ts`가 같은 코드를 실행하고, DB와 이미지 저장소만 `server/store/local.ts`의 것으로 바꾼다.
 
 ## 2. Workflow 교체 지점
 
@@ -87,7 +91,7 @@ draft ─▶ running ─▶ review ─▶ approved
 - 실행 중에는 새 생성, 승인, Discard를 거부한다. 요청문 수정과 다른 시도 보기는 가능하다.
 - 시도: `running → succeeded | failed | cancelled`. 새 시도를 만드는 트랜잭션에서 세션 상태를 확인하므로 탭이 여러 개여도 하나만 실행된다.
 - 취소한 뒤 늦게 도착한 결과는 기록하되 상태는 `cancelled`로 둔다.
-- 생성은 그 탭에서 진행된다. 탭이 살아 있는 동안 Web Lock을 쥐고 있으므로, 잠금이 없는 실행 중 시도는 버려진 것으로 보고 실패로 표시한다. 이미지를 이미 받았다면 성공으로 살린다. **자동으로 다시 실행하지 않는다.** 이미 무료 한도를 썼을 수 있기 때문이다.
+- 생성은 그 탭에서 진행된다. 탭이 살아 있는 동안 Web Lock을 쥐고 있으므로, 그 브라우저를 다시 열었을 때 잠금이 없는 실행 중 시도는 버려진 것으로 보고 실패로 표시한다. 다른 기기에서는 Cancel로 끝낼 수 있다. 이미지를 이미 받았다면 성공으로 살린다. **자동으로 다시 실행하지 않는다.** 이미 무료 한도를 썼을 수 있기 때문이다.
 
 세 가지 생성 방식:
 
@@ -114,8 +118,9 @@ Regenerate는 입력을 그대로 반복하지만, 지시문 틀과 모델은 **
 | Python 서버와 SQLite를 없앰 | Vercel 함수는 파일을 보존하지 않는다. 서버와 화면이 같은 언어라 타입도 공유한다 |
 | Next.js 대신 Vite + `/api` | 화면이 하나인 앱이라 서버 렌더링이 필요 없고, 기존 화면 코드를 그대로 쓴다 |
 | 실제 Git을 쓰지 않음 | 시도, 평가, 피드백은 Git 객체로 표현하기 어색하다 |
-| React Flow, 상태 관리 라이브러리, Tailwind 없음 | 화면이 둘이고 IndexedDB가 상태의 기준이다 |
-| 의존성은 `idb` 하나 추가 | IndexedDB를 Promise로 쓰는 얇은 래퍼 |
+| React Flow, 상태 관리 라이브러리, Tailwind 없음 | 화면이 셋이고 서버가 상태의 기준이다 |
+| ORM 없이 SQL | 규칙을 `schema.sql` 한 곳에서 읽을 수 있다. 의존성은 드라이버(`postgres`)와 Supabase 저장소 클라이언트뿐이다 |
+| 테스트와 로컬은 PGlite | 설치 없이 실제 Postgres의 제약과 트리거를 시험한다 |
 | TypeScript 5.9로 고정 | TypeScript 7을 쓰면 Vercel 함수 빌드가 실패했다(CLI 48.12.1로 확인) |
 
 ## 6. 보안과 비용
@@ -124,7 +129,7 @@ Regenerate는 입력을 그대로 반복하지만, 지시문 틀과 모델은 **
 - 서버는 형식, 크기, 글자 수를 검사한 뒤에만 모델을 부른다. 실패해도 자동으로 재시도하지 않는다.
 - 다른 웹사이트가 방문자의 브라우저로 보내는 요청은 Origin을 검사해 막는다. 브라우저가 아닌 프로그램의 직접 호출은 막지 못하므로 호출 제한이 필요하다.
 - 비용 상한은 [README](../README.md)에 설명한 세 단계다. 확실한 것은 Cloudflare Free 플랜뿐이다.
-- 업로드한 원본은 브라우저를 떠나지 않는다. AI 모드에서만 축소본과 요청문이 Vercel을 거쳐 Cloudflare로 간다. 이 서버는 저장하지 않는다.
+- 올린 이미지와 기록은 Supabase에 저장되고 공개된다. AI 모드에서는 축소본과 요청문이 Vercel을 거쳐 Cloudflare로도 간다.
 - 이미지 속 글자를 지시로 읽을 수 있는 언어 모델은 아직 쓰지 않는다. Planner나 Evaluator를 붙일 때 대비해야 한다.
 
 ## 7. 실제 환경에서 확인한 것과 남은 것
@@ -148,7 +153,7 @@ Regenerate는 입력을 그대로 반복하지만, 지시문 틀과 모델은 **
 
 | 대상 | 위치 | 확인하는 것 |
 |---|---|---|
-| 저장소, Merge | `tests/repository.test.ts`, `merges.test.ts` | HEAD와 브랜치 이동, 두 탭의 충돌, 중복 승인, 취소, 닫힌 탭 복구 |
+| 저장 | `tests/store` | HEAD와 브랜치 이동, 권한, 동시 변경, DB 제약, 업로드 확인과 용량, Fork, 옮기기 |
 | 서버 | `tests/server.test.ts` | 입력 검사, 호출 제한, 설정 오류, 키 비노출, Cloudflare 요청 형식 |
 | 전체 흐름 | `e2e` | 실제 브라우저에서 Merge부터 승인까지, 새로고침, 가져오기, 키보드, AI 모드(가짜 응답) |
 

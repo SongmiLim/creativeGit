@@ -12,12 +12,13 @@ type Props = {
 };
 
 export function Sidebar({ repo, onCheckout, onNewBranch, onMenu, onRestore, onOpenSession }: Props) {
+  const canEdit = repo.project.mine;
   const open = repo.sessions.filter((s) => s.status !== "approved" && s.status !== "cancelled");
   return (
     <aside className="sidebar" aria-label="Branches and sessions">
       <div className="side-head">
         <h2 className="label">Branches</h2>
-        <button className="small ghost" onClick={onNewBranch} disabled={!repo.head.commitId} aria-label="Create branch at HEAD">＋</button>
+        {canEdit && <button className="small ghost" onClick={onNewBranch} disabled={!repo.head.commitId} aria-label="Create branch at HEAD">＋</button>}
       </div>
       {repo.branches.map(({ name }) => {
         const active = name === repo.head.branch;
@@ -26,8 +27,8 @@ export function Sidebar({ repo, onCheckout, onNewBranch, onMenu, onRestore, onOp
             key={name}
             className={`branch ${active ? "active" : ""}`}
             aria-current={active}
-            title={active ? "Right-click for actions" : `Check out ${name}. Right-click for actions`}
-            onClick={() => !active && onCheckout(name)}
+            title={!canEdit ? `Show the latest commit of ${name}` : active ? "Right-click for actions" : `Check out ${name}. Right-click for actions`}
+            onClick={() => (!active || !canEdit) && onCheckout(name)}
             onContextMenu={(event) => {
               event.preventDefault();
               const { x, y } = menuPoint(event);
@@ -39,7 +40,7 @@ export function Sidebar({ repo, onCheckout, onNewBranch, onMenu, onRestore, onOp
           </button>
         );
       })}
-      {!repo.head.branch && repo.head.commitId && (
+      {canEdit && !repo.head.branch && repo.head.commitId && (
         <p className="note warn">Detached HEAD at <span className="mono">{short(repo.head.commitId)}</span>. New images need a branch.</p>
       )}
       <div className="side-head section">
@@ -52,7 +53,7 @@ export function Sidebar({ repo, onCheckout, onNewBranch, onMenu, onRestore, onOp
           <span className="hint">{session.status}</span>
         </button>
       ))}
-      {repo.archived.length > 0 && (
+      {canEdit && repo.archived.length > 0 && (
         <details className="archived">
           <summary>Archived ({repo.archived.length})</summary>
           {repo.archived.map(({ name }) => (
@@ -66,7 +67,7 @@ export function Sidebar({ repo, onCheckout, onNewBranch, onMenu, onRestore, onOp
       )}
       <div className="side-foot">
         <button className="small ghost" onClick={() => exportProject(repo.project.id)}>↓ Export project log</button>
-        <p className="hint">Saved only in this browser. Clearing site data deletes it.</p>
+        <p className="hint">{canEdit ? "Saved on the server. Anyone can view this project; only you can change it." : "You are viewing someone else's project."}</p>
       </div>
     </aside>
   );

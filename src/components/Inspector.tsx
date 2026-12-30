@@ -25,6 +25,7 @@ export function Inspector({ repo, commitId, actions }: { repo: RepoState; commit
   const commit = repo.commits.find((c) => c.id === commitId);
   if (!commit) return <aside className="inspector" aria-label="Commit inspector"><p className="hint">Select a commit to see its details.</p></aside>;
 
+  const canEdit = repo.project.mine;
   const isHead = commit.id === repo.head.commitId;
   const session = repo.sessions.find((s) => s.id === commit.mergeSessionId);
   const head = repo.commits.find((c) => c.id === repo.head.commitId);
@@ -44,6 +45,8 @@ export function Inspector({ repo, commitId, actions }: { repo: RepoState; commit
       <dl>
         <dt>ID</dt>
         <dd className="mono" title={commit.id}>{short(commit.id)}</dd>
+        <dt>Author</dt>
+        <dd>{commit.author} {commit.byOwner && <span className="tag green" title="Verified: made by the owner of this site">Owner</span>}</dd>
         <dt>Created</dt>
         <dd>{formatDate(commit.createdAt)}</dd>
         <dt>Branches</dt>
@@ -66,17 +69,17 @@ export function Inspector({ repo, commitId, actions }: { repo: RepoState; commit
       </dl>
       <div className="actions">
         {session && <button className="primary" onClick={() => actions.openSession(session.id)}>View merge history</button>}
-        {!isHead && head && (
+        {canEdit && !isHead && head && (
           <>
             <button className={session ? "" : "primary"} onClick={() => actions.merge(commit.id)}>⑂ Merge into HEAD</button>
             <p className="hint">A (HEAD): {head.message}<br />B: {commit.message}</p>
           </>
         )}
-        {checkoutTargets(repo, commit.id).map(({ label, target }) => (
+        {canEdit && checkoutTargets(repo, commit.id).map(({ label, target }) => (
           <button key={label} onClick={() => actions.checkout(target)}>↪ {label}</button>
         ))}
-        {isHead && <button onClick={actions.importImage}>＋ Commit new image</button>}
-        <button onClick={() => actions.branch(commit.id)}>＋ Create branch here</button>
+        {canEdit && isHead && <button onClick={actions.importImage}>＋ Commit new image</button>}
+        {canEdit && <button onClick={() => actions.branch(commit.id)}>＋ Create branch here</button>}
       </div>
       {zoomed && <Lightbox assetId={commit.assetId} title={commit.message} onClose={() => setZoomed(false)} />}
     </aside>

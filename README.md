@@ -10,7 +10,7 @@
 
 이 문서는 프로젝트의 배경, 실행, 배포, 구조를 설명한다.
 
-이미지와 이력은 지금은 **그 브라우저 안에만** 저장된다. 나중에 로그인과 서버 저장을 추가할 계획이다.
+첫 화면에서 프로젝트를 고른다. 모든 프로젝트를 누구나 볼 수 있고, 고치는 것은 만든 사람만 할 수 있다. 다른 사람의 프로젝트는 Fork해서 합쳐 볼 수 있다.
 
 ## 현재 상태
 
@@ -18,6 +18,7 @@
 |---|---|
 | 업로드, Commit, Branch, Checkout, Merge, 승인, 기록 내보내기 | 동작함 |
 | **AI 모드** (Cloudflare Workers AI, FLUX.2 klein 4B) | 동작함. 키를 넣으면 켜진다. 2026-12-28에 배포본 API와 로컬 화면에서 데모 쌍으로 Generate와 Revise를 한 번씩, 모두 4회 확인했다 |
+| 서버 저장(Supabase), 프로젝트 관리, Fork | 실제 Supabase에서 확인함. 배포본에서는 아직 확인하지 않았다 |
 | AI 평가 | 없음 |
 
 4회는 연결을 확인한 것이지 성능을 측정한 것이 아니다. 측정된 AI 성능은 아직 없다.
@@ -35,12 +36,18 @@ npm run dev      # http://127.0.0.1:5173
 
 ### 사용해 보기
 
-1. 데모 프로젝트에서 `form-study`가 HEAD다. 보라색 커밋을 **우클릭 → Merge into HEAD**.
+1. **Loop Object Study**를 열고 **Fork to edit**를 누른다. `form-study`가 HEAD다. 보라색 커밋을 **우클릭 → Merge into HEAD**.
 2. 요청문을 적고 **Generate**. 후보를 A, B와 비교한다.
 3. 피드백을 적고 **Revise**(고른 후보에서 수정)하거나 **Regenerate**(같은 조건으로 다시)한다.
 4. 마음에 드는 시도를 골라 **Approve**. 부모가 둘인 커밋이 생긴다.
 
 Mock 모드는 이 데모 쌍에서만 이미지를 만든다. 다른 쌍은 **Import candidate image**로 다른 도구의 결과를 넣어 이어갈 수 있다.
+
+로컬 데이터는 `.local/` 폴더에 저장된다. 지우면 예시만 남은 처음 상태가 된다.
+
+## 저장소 연결하기
+
+배포본에는 Supabase가 필요하다. 넣을 값과 순서는 [STORAGE_DESIGN 6장](docs/STORAGE_DESIGN.md)에 있다.
 
 ## 무료로 AI 켜기
 
@@ -105,18 +112,19 @@ npm run build; npm run e2e        # 실제 브라우저. Microsoft Edge 필요
 
 ## 한계
 
-- 데이터는 한 브라우저에만 있다. 다른 기기나 주소에서는 보이지 않고, **사이트 데이터를 지우면 사라진다.** 브라우저가 스스로 지울 수도 있다. 백업과 복원 기능은 아직 없다. 내보내기 파일에는 이미지가 들어 있지 않다.
+- 로그인이 없어 브라우저로 만든 사람을 구분한다. 사이트 데이터를 지우거나 기기를 바꾸면 자기 프로젝트를 고칠 수 없다.
+- 올린 이미지와 요청문은 공개되고 자동 검수가 없다. 내보내기 파일에는 이미지가 들어 있지 않고, 백업과 복원 기능은 없다.
 - 생성 중에 탭을 닫으면 그 시도는 실패로 남는다. 저장소 화면으로 돌아가는 것은 괜찮다.
 - 모델에는 이미지를 긴 변 496px로 줄여 보낸다. 이 모델이 512px보다 작은 입력만 받기 때문이다.
 - AI 모드의 공개 운영에 필요한 콘텐츠 검수 기능은 앱에 없다.
-- 한 번에 두 커밋만 병합한다. 이름 변경과 삭제는 없다. 안 쓰는 브랜치는 보관(Archive)해 숨길 수 있다.
+- 한 번에 두 커밋만 병합한다. 커밋과 브랜치의 이름 변경과 삭제는 없다. 안 쓰는 브랜치는 보관(Archive)해 숨길 수 있다.
 - Windows의 Microsoft Edge에서만 확인했다.
 - 이전 Python 버전의 데이터(`%LOCALAPPDATA%\CreativeGit`)는 옮겨 오지 않는다. 파일은 그대로 남아 있다.
 
 ## 문서
 
 - 사용법: [USER_GUIDE](docs/USER_GUIDE.md)
-- 구조와 데이터: [ARCHITECTURE](docs/ARCHITECTURE.md), [DATA_MODEL](docs/DATA_MODEL.md)
+- 구조와 데이터: [ARCHITECTURE](docs/ARCHITECTURE.md), [DATA_MODEL](docs/DATA_MODEL.md), [STORAGE_DESIGN](docs/STORAGE_DESIGN.md)
 - 실험: [EXPERIMENTS](docs/EXPERIMENTS.md), [POC_PLAN](docs/POC_PLAN.md)
 - 소유자가 설계하는 문서: [PROBLEM_DEFINITION](docs/PROBLEM_DEFINITION.md), [WORKFLOW_DESIGN](docs/WORKFLOW_DESIGN.md), [EVALUATION_DESIGN](docs/EVALUATION_DESIGN.md), [FEEDBACK_LOOP](docs/FEEDBACK_LOOP.md), [DECISION_LOG](docs/DECISION_LOG.md)
 - 제품: [PRODUCT](docs/PRODUCT.md), [REQUIREMENTS](docs/REQUIREMENTS.md), [UX_SPEC](docs/UX_SPEC.md), [ROADMAP](docs/ROADMAP.md)
