@@ -119,7 +119,7 @@ test("anyone downloads each record in three formats and can use the criteria pag
   expect((await save("모두의 피드백", "엑셀"))[1]).toContain("'=1+1 색이 달라"); // never runs as a formula
   await dialog.getByRole("button", { name: /^열기/ }).click();
   await expect(visitor.getByRole("heading", { name: "공통 기준 관리" })).toBeVisible();
-  await expect(visitor.locator(".feedback-list").first()).toContainText("색이 달라");
+  await expect(visitor.getByLabel("피드백과 제안")).toContainText("색이 달라");
   await expect(visitor.getByRole("main")).not.toContainText("그림자는 연하게"); // someone's personal criterion
   await visitor.screenshot({ path: "test-results/rubric-visitor.png" });
   // A visitor can use all of it: ask, reject, edit and go back.
