@@ -200,7 +200,8 @@ export class Repository {
 
   /**
    * Commits an image and checks out its branch. The caller always names the branch, so a detached
-   * HEAD can never receive a commit silently.
+   * HEAD can never receive a commit silently. A new branch without `expectedTip` starts something
+   * unrelated: its commit has no parent.
    */
   async commitImage(
     projectId: string,
@@ -213,8 +214,7 @@ export class Repository {
       const { expectedTip, message } = target;
       let branch: string;
       if (target.createBranch) {
-        if (!expectedTip) throw new AppError("no_commit", "Commit an image before creating a branch.");
-        await getCommit(tx, projectId, expectedTip);
+        if (expectedTip) await getCommit(tx, projectId, expectedTip);
         branch = await addBranch(tx, projectId, target.branch, expectedTip);
       } else {
         branch = (await getBranch(tx, projectId, target.branch)).name;

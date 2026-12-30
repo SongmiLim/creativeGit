@@ -89,6 +89,15 @@ test("HEAD cannot be archived, and an archived branch cannot be used until resto
   expect(await repo.state(id)).toEqual(archived);
 });
 
+test("an unrelated image starts a new branch without a parent", async () => {
+  const { repo, demo } = await setup();
+  const { commitId, state } = await repo.commitImage(demo.project.id, png("lamp"), to("lamp", null, true));
+  expect(state.commits.at(-1)).toMatchObject({ id: commitId, parents: [] });
+  expect(state.head).toEqual({ branch: "lamp", commitId });
+  expect(tips(state)).toEqual({ ...tips(demo), lamp: commitId });
+  await expect(repo.commitImage(demo.project.id, png("mushroom"), to("lamp", null, true))).rejects.toMatchObject({ code: "branch_exists" });
+});
+
 test("commits of another project are not reachable", async () => {
   const { repo, demo } = await setup();
   const other = (await repo.createProject("Other")).project.id;

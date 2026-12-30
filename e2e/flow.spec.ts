@@ -171,6 +171,27 @@ test("a branch is archived without questions and restored", async ({ page }) => 
   await expect(sidebar.getByText(/Archived \(/)).toHaveCount(0);
 });
 
+test("an unrelated image starts something new and can be merged", async ({ page }) => {
+  const importNew = async (name: string, message: string, branch: string) => {
+    await page.getByRole("button", { name: "Import image" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel(/^Image/).setInputFiles(image(name));
+    await dialog.getByLabel("Commit message").fill(message);
+    await expect(dialog.getByRole("radio", { name: /Continue from the current version/ })).toBeChecked();
+    await dialog.getByRole("radio", { name: /Start something new/ }).check();
+    await dialog.getByLabel("New branch name").fill(branch);
+    await dialog.getByRole("button", { name: "Commit image" }).click();
+    await expect(card(page, new RegExp(`${message}, current HEAD`))).toBeVisible();
+    await expect(inspector(page)).toContainText("starting image");
+  };
+  await importNew("c1", "Lamp", "lamp");
+  await importNew("c2", "Mushroom", "mushroom");
+  await expect(page.getByText("7 commits · 5 branches")).toBeVisible();
+  await card(page, /Lamp/).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Merge into HEAD" }).click();
+  await expect(page.getByLabel("Merge request")).toBeVisible();
+});
+
 test("panels do not overflow sideways", async ({ page }) => {
   const overflowing = () =>
     page.evaluate(() =>

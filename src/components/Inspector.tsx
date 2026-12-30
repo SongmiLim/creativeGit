@@ -50,7 +50,7 @@ export function Inspector({ repo, commitId, actions }: { repo: RepoState; commit
         <dd>{branchesAt(repo, commit.id).join(", ") || "—"}</dd>
         <dt>Parents</dt>
         <dd>
-          {parents.length === 0 && "— (first commit)"}
+          {parents.length === 0 && "— (starting image)"}
           {parents.map((parent, i) => (
             <div key={parent.id}>{parents.length > 1 && (i === 0 ? "A · " : "B · ")}<span className="mono">{short(parent.id)}</span> {parent.message}</div>
           ))}

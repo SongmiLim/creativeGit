@@ -244,3 +244,17 @@ test("a merge survives archiving B's branch, and approving it brings B back to t
   expect(state.commits).toHaveLength(6);
   expect(state.commits.at(-1)!.parents[1]).toBe(tip);
 });
+
+test("two unrelated images merge into a commit whose only origins are those two", async () => {
+  const { repo, merges, demo } = await setup();
+  const { id } = demo.project;
+  const start = (name: string) => repo.commitImage(id, png(name), { message: name, branch: name, expectedTip: null, createBranch: true });
+  const lamp = (await start("lamp")).commitId;
+  const mushroom = (await start("mushroom")).commitId; // now HEAD
+  const session = await merges.start(id, lamp);
+  const { attempts } = await merges.importCandidate(session.id, png("both"));
+  await merges.approve(session.id, attempts[0]!.id, "Lamp mushroom", "lamp-mushroom");
+  for (const name of ["form-study", "main", "material-study"]) await repo.archiveBranch(id, name);
+  const state = await repo.state(id);
+  expect(state.commits.map((c) => [c.message, c.parents])).toEqual([["lamp", []], ["mushroom", []], ["Lamp mushroom", [mushroom, lamp]]]);
+});

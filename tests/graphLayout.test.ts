@@ -28,3 +28,8 @@ test("cards never overlap, even with many branches from one commit", () => {
   const keys = Object.values(cells(commits)).map(String);
   expect(new Set(keys).size).toBe(commits.length);
 });
+
+test("unrelated starting images keep to their own rows, even when an older group grows later", () => {
+  const commits = [commit("vase"), commit("v1", "vase"), commit("lamp"), commit("mushroom"), commit("l1", "lamp"), commit("v2", "vase"), commit("m", "l1", "mushroom")];
+  expect(cells(commits)).toEqual({ vase: [0, 0], v1: [1, 0], v2: [1, 1], lamp: [0, 2], l1: [1, 2], m: [2, 2], mushroom: [0, 3] });
+});
