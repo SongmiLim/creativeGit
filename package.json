@@ -11,7 +11,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "db:setup": "node scripts/db-setup.mjs"
   },
   "dependencies": {
     "@supabase/storage-js": "^2.121.0",
