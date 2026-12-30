@@ -45,9 +45,9 @@ export async function ensureCreator(tx: Tx, who: Visitor): Promise<string> {
 /** A project this visitor may look at. */
 export async function viewProject(tx: Tx, who: Visitor, id: string): Promise<ProjectRow & { mine: boolean; byOwner: boolean }> {
   const [project] = await find<ProjectRow>(tx, "projects", { id });
-  if (!project) throw notFound("Project");
+  if (!project) throw notFound("프로젝트");
   const mine = project.creatorId === (await creatorId(tx, who));
-  if (!mine && (!project.ready || (project.hidden && !who.isOwner))) throw notFound("Project");
+  if (!mine && (!project.ready || (project.hidden && !who.isOwner))) throw notFound("프로젝트");
   const [creator] = await find(tx, "creators", { id: project.creatorId });
   return { ...project, mine, byOwner: creator!.isOwner };
 }
@@ -64,14 +64,14 @@ export async function editProject(tx: Tx, who: Visitor, id: string): Promise<Pro
 
 export async function getCommit(tx: Tx, projectId: string, id: string): Promise<CommitRow> {
   const [row] = await find(tx, "commits", { projectId, id });
-  if (!row) throw notFound("Commit");
+  if (!row) throw notFound("버전");
   return toCommit(row);
 }
 const toCommit = ({ parentA, parentB, ...row }: any): CommitRow => ({ ...row, parents: [parentA, parentB].filter((id) => id !== null) });
 
 export async function getBranch(tx: Tx, projectId: string, name: string): Promise<BranchRow> {
   const [branch] = await find<BranchRow>(tx, "branches", { projectId, key: name.toLowerCase() });
-  if (!branch || branch.archived) throw notFound(`Branch ${name}`);
+  if (!branch || branch.archived) throw notFound(`${name} 브랜치`);
   return branch;
 }
 
@@ -84,7 +84,7 @@ export const setHead = (tx: Tx, projectId: string, head: { branch: string } | { 
 export function checkBranchName(raw: string): string {
   const name = raw.trim();
   if (!BRANCH_NAME.test(name)) {
-    throw refuse("bad_branch_name", "Branch names use letters, digits, - _ . / and start with a letter or digit (40 max).", 400);
+    throw refuse("bad_branch_name", "브랜치 이름에는 글자, 숫자, - _ . / 를 쓸 수 있고 글자나 숫자로 시작해야 합니다(최대 40자).", 400);
   }
   return name;
 }
@@ -94,7 +94,7 @@ export async function addBranch(tx: Tx, projectId: string, rawName: string, comm
   const key = name.toLowerCase();
   const [existing] = await find<BranchRow>(tx, "branches", { projectId, key });
   if (existing) {
-    throw refuse("branch_exists", `${existing.archived ? "An archived branch" : "A branch"} named ${existing.name} already exists.`);
+    throw refuse("branch_exists", `${existing.name} 브랜치가 이미 ${existing.archived ? "보관함에 " : ""}있습니다.`);
   }
   await insert(tx, "branches", { projectId, key, name, commitId, createdAt: now() });
   return name;
@@ -104,19 +104,19 @@ export async function addBranch(tx: Tx, projectId: string, rawName: string, comm
 export async function moveBranch(tx: Tx, projectId: string, name: string, expected: string | null, target: string): Promise<void> {
   const branch = await getBranch(tx, projectId, name);
   if (branch.commitId !== expected) {
-    throw refuse("branch_moved", `${name} has moved since you started. Reload, or save to a new branch.`);
+    throw refuse("branch_moved", `그사이 ${name} 브랜치에 새 버전이 생겼습니다. 새로고침하거나 새 브랜치에 저장해 주세요.`);
   }
   await update(tx, "branches", { projectId, key: branch.key }, { commitId: target });
 }
 
 export function checkAuthor(raw: string): string {
   const author = raw.trim();
-  if (!author || author.length > MAX_AUTHOR) throw refuse("author_required", `Enter your name (${MAX_AUTHOR} characters maximum).`, 400);
+  if (!author || author.length > MAX_AUTHOR) throw refuse("author_required", `닉네임을 적어 주세요(최대 ${MAX_AUTHOR}자).`, 400);
   return author;
 }
 
 export async function requireAsset(tx: Tx, projectId: string, id: string): Promise<string> {
-  if (!(await find(tx, "assets", { projectId, id, stored: true }))[0]) throw notFound("Image");
+  if (!(await find(tx, "assets", { projectId, id, stored: true }))[0]) throw notFound("이미지");
   return id;
 }
 
@@ -127,13 +127,13 @@ export async function addCommit(
   commit: { assetId: string; parents: string[]; message: string; author: string; byOwner: boolean; mergeSessionId?: string; acceptedAttemptId?: string },
 ): Promise<string> {
   const message = commit.message.trim();
-  if (!message) throw refuse("message_required", "Add a commit message.", 400);
-  if (message.length > MAX_MESSAGE) throw refuse("message_too_long", `Keep the message under ${MAX_MESSAGE} characters.`, 400);
+  if (!message) throw refuse("message_required", "설명을 적어 주세요.", 400);
+  if (message.length > MAX_MESSAGE) throw refuse("message_too_long", `설명은 ${MAX_MESSAGE}자까지 쓸 수 있습니다.`, 400);
   const author = checkAuthor(commit.author);
   for (const parent of commit.parents) await getCommit(tx, projectId, parent);
   await requireAsset(tx, projectId, commit.assetId);
   const [{ last }] = (await tx.query("select coalesce(max(seq), 0)::int as last from commits where project_id = $1", [projectId])) as [{ last: number }];
-  if (last >= MAX_COMMITS) throw refuse("too_many", `A project can hold ${MAX_COMMITS} commits.`);
+  if (last >= MAX_COMMITS) throw refuse("too_many", `한 프로젝트에 버전을 ${MAX_COMMITS}개까지 만들 수 있습니다.`);
   const id = newId();
   await insert(tx, "commits", {
     id, projectId, seq: last + 1, message, author, byOwner: commit.byOwner, assetId: commit.assetId, parentA: commit.parents[0], parentB: commit.parents[1],
@@ -144,7 +144,7 @@ export async function addCommit(
 
 function checkProjectName(raw: string): string {
   const name = raw.trim();
-  if (!name || name.length > 80) throw refuse("bad_project_name", "Enter a project name (80 characters maximum).", 400);
+  if (!name || name.length > 80) throw refuse("bad_project_name", "프로젝트 이름을 적어 주세요(최대 80자).", 400);
   return name;
 }
 
@@ -152,7 +152,7 @@ export async function addProject(tx: Tx, who: Visitor, project: { id?: string; n
   const name = checkProjectName(project.name);
   const creator = await ensureCreator(tx, who);
   if (!who.isOwner && (await find(tx, "projects", { creatorId: creator })).length >= MAX_PROJECTS) {
-    throw refuse("too_many", `You can have ${MAX_PROJECTS} projects. Delete one first.`);
+    throw refuse("too_many", `프로젝트는 ${MAX_PROJECTS}개까지 만들 수 있습니다. 먼저 하나를 지워 주세요.`);
   }
   const id = project.id ?? newId();
   await insert(tx, "projects", {
@@ -279,7 +279,7 @@ export class Repository {
     return this.change(who, projectId, async (tx, project) => {
       const branch = await getBranch(tx, projectId, name);
       if (project.headBranch === branch.name) {
-        throw refuse("branch_checked_out", `${branch.name} is checked out. Check out another branch first.`);
+        throw refuse("branch_checked_out", `현재 브랜치(${branch.name})는 보관할 수 없습니다. 다른 브랜치로 옮긴 뒤 보관해 주세요.`);
       }
       await update(tx, "branches", { projectId, key: branch.key }, { archived: true });
     });
@@ -288,7 +288,7 @@ export class Repository {
   restoreBranch(who: Visitor, projectId: string, name: string): Promise<RepoState> {
     return this.change(who, projectId, async (tx) => {
       const [branch] = await find<BranchRow>(tx, "branches", { projectId, key: name.toLowerCase() });
-      if (!branch) throw notFound(`Branch ${name}`);
+      if (!branch) throw notFound(`${name} 브랜치`);
       await update(tx, "branches", { projectId, key: branch.key }, { archived: false });
     });
   }
@@ -325,7 +325,7 @@ export class Repository {
 
   /** Takes someone's project out of public view, or puts it back. */
   async setHidden(who: Visitor, projectId: string, hidden: boolean): Promise<RepoState> {
-    if (!who.isOwner) throw refuse("owner_only", "Only the site owner can do this.", 403);
+    if (!who.isOwner) throw refuse("owner_only", "사이트 주인만 할 수 있습니다.", 403);
     await this.db.transaction(async (tx) => {
       await viewProject(tx, who, projectId);
       await update(tx, "projects", { id: projectId }, { hidden });

@@ -46,22 +46,22 @@ export function CommitGraph({ repo, selectedId, onSelect, onMenu, onImport }: Pr
   };
 
   return (
-    <section className="canvas" aria-label="Commit graph">
+    <section className="canvas" aria-label="버전 그래프">
       <div className="canvas-bar">
-        <h1>Commit graph</h1>
+        <h1>버전 그래프</h1>
         <span className="spacer" />
-        <button className="small ghost" aria-label="Zoom out" onClick={() => setZoom((z) => clampZoom(z - 0.1))}>−</button>
+        <button className="small ghost" aria-label="축소" onClick={() => setZoom((z) => clampZoom(z - 0.1))}>−</button>
         <span className="mono muted">{Math.round(zoom * 100)}%</span>
-        <button className="small ghost" aria-label="Zoom in" onClick={() => setZoom((z) => clampZoom(z + 0.1))}>＋</button>
-        <button className="small" onClick={fit} disabled={!nodes.length}>Fit</button>
+        <button className="small ghost" aria-label="확대" onClick={() => setZoom((z) => clampZoom(z + 0.1))}>＋</button>
+        <button className="small" onClick={fit} disabled={!nodes.length}>맞추기</button>
       </div>
       <div className="stage" ref={stage}>
         {nodes.length === 0 && (
           <div className="empty">
             <div>
-              <b>No commits yet</b>
-              {repo.project.mine && <p>Import an image to create the first commit.</p>}
-              {repo.project.mine && <button className="primary" onClick={onImport}>＋ Import image</button>}
+              <b>아직 이미지가 없습니다</b>
+              {repo.project.mine && <p>첫 이미지를 추가해 보세요.</p>}
+              {repo.project.mine && <button className="primary" onClick={onImport}>＋ 이미지 추가하기</button>}
             </div>
           </div>
         )}
@@ -113,7 +113,7 @@ export function CommitGraph({ repo, selectedId, onSelect, onMenu, onImport }: Pr
                   <span className="card-title">{commit.message}</span>
                   <span className="card-meta">
                     <span className="mono">{short(commit.id)}</span>
-                    {isMerge ? <span className="mint">⑂ Merge</span> : <span>Commit</span>}
+                    {isMerge ? <span className="mint">⑂ 합친 버전</span> : <span>버전</span>}
                   </span>
                 </button>
               );

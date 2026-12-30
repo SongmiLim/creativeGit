@@ -16,13 +16,13 @@ type SessionRow = Omit<Session, "base" | "incoming" | "currentBranchProblem" | "
 type AttemptRow = Attempt & { projectId: string; sessionId: string };
 
 function checkText(text: string): string {
-  if (text.length > MAX_TEXT) throw refuse("text_too_long", `Keep the text under ${MAX_TEXT} characters.`, 400);
+  if (text.length > MAX_TEXT) throw refuse("text_too_long", `글은 ${MAX_TEXT}자까지 쓸 수 있습니다.`, 400);
   return text;
 }
 
 async function getSession(tx: Tx, id: string): Promise<SessionRow> {
   const [session] = await find<SessionRow>(tx, "sessions", { id });
-  if (!session) throw notFound("Merge session");
+  if (!session) throw notFound("병합 기록");
   return session;
 }
 
@@ -35,19 +35,19 @@ async function editSession(tx: Tx, who: Visitor, id: string): Promise<{ session:
 async function openSession(tx: Tx, who: Visitor, id: string) {
   const found = await editSession(tx, who, id);
   const { status } = found.session;
-  if (status === "approved" || status === "cancelled") throw refuse("session_closed", `This merge session is already ${status}.`);
+  if (status === "approved" || status === "cancelled") throw refuse("session_closed", `이미 ${status === "approved" ? "완료한" : "그만둔"} 합치기입니다.`);
   return found;
 }
 
 async function idleSession(tx: Tx, who: Visitor, id: string) {
   const found = await openSession(tx, who, id);
-  if (found.session.status === "running") throw refuse("already_running", "A candidate is already being generated.");
+  if (found.session.status === "running") throw refuse("already_running", "이미 결과를 만드는 중입니다.");
   return found;
 }
 
 async function getAttempt(tx: Tx, sessionId: string, id: string): Promise<AttemptRow> {
   const [attempt] = await find<AttemptRow>(tx, "attempts", { sessionId, id });
-  if (!attempt) throw notFound("Attempt");
+  if (!attempt) throw notFound("시도");
   return attempt;
 }
 
@@ -59,7 +59,7 @@ async function addAttempt(
   tx: Tx, session: SessionRow, fields: Pick<Attempt, "mode" | "status" | "userIntent"> & Partial<Attempt>,
 ): Promise<string> {
   const number = (await attemptsOf(tx, session.id)).length + 1;
-  if (number > MAX_ATTEMPTS) throw refuse("too_many", `A merge can hold ${MAX_ATTEMPTS} attempts.`);
+  if (number > MAX_ATTEMPTS) throw refuse("too_many", `한 번 합칠 때 ${MAX_ATTEMPTS}번까지 시도할 수 있습니다.`);
   const id = fields.id ?? newId();
   await insert(tx, "attempts", {
     usedFeedbackIds: [], inputAssetIds: [], isMock: false, draftNote: "", createdAt: now(), feedback: [],
@@ -71,9 +71,9 @@ async function addAttempt(
 /** Why the merge may not go into the starting branch, or null if it may. */
 async function currentBranchProblem(tx: Tx, session: SessionRow, project: ProjectRow): Promise<string | null> {
   const name = session.startBranch;
-  if (!name) return "HEAD was detached when this merge started.";
-  if (project.headBranch !== name) return `${name} is no longer checked out.`;
-  if ((await getBranch(tx, session.projectId, name)).commitId !== session.startTip) return `${name} has new commits since this merge started.`;
+  if (!name) return "브랜치가 이어지지 않은 버전에서 시작한 합치기입니다.";
+  if (project.headBranch !== name) return `현재 브랜치가 ${name}에서 다른 곳으로 바뀌었습니다.`;
+  if ((await getBranch(tx, session.projectId, name)).commitId !== session.startTip) return `합치기를 시작한 뒤 ${name}에 새 버전이 생겼습니다.`;
   return null;
 }
 
@@ -107,9 +107,9 @@ export class Merges {
       const project = await editProject(tx, who, projectId);
       await getCommit(tx, projectId, incomingCommitId);
       const base = await headCommitId(tx, project);
-      if (!base) throw refuse("no_commit", "Commit an image before merging.");
-      if (base === incomingCommitId) throw refuse("same_commit", "Choose a commit other than HEAD.");
-      if ((await find(tx, "sessions", { projectId })).length >= MAX_SESSIONS) throw refuse("too_many", `A project can hold ${MAX_SESSIONS} merges.`);
+      if (!base) throw refuse("no_commit", "먼저 이미지를 추가해 주세요.");
+      if (base === incomingCommitId) throw refuse("same_commit", "현재 버전이 아닌 다른 이미지를 골라 주세요.");
+      if ((await find(tx, "sessions", { projectId })).length >= MAX_SESSIONS) throw refuse("too_many", `한 프로젝트에서 ${MAX_SESSIONS}번까지 합칠 수 있습니다.`);
       const session = {
         id: newId(), projectId, baseCommitId: base, incomingCommitId, startBranch: project.headBranch, startTip: base,
         userIntent: "", status: "draft", createdAt: now(), updatedAt: now(),
@@ -150,21 +150,21 @@ export class Merges {
       let parentAttemptId: string | null = null;
       let repeatedAttemptId: string | null = null;
       let usedFeedbackIds: string[] = [];
-      if (mode !== "initial" && !source) throw refuse("source_required", "Choose an attempt first.", 400);
+      if (mode !== "initial" && !source) throw refuse("source_required", "먼저 시도를 골라 주세요.", 400);
       if (mode === "regenerate") {
-        if (source!.mode === "import") throw refuse("nothing_to_repeat", "An imported image cannot be regenerated.");
+        if (source!.mode === "import") throw refuse("nothing_to_repeat", "가져온 이미지는 피드백을 적어야 다시 만들 수 있습니다.");
         ({ userIntent, parentAttemptId, usedFeedbackIds } = source!);
         repeatedAttemptId = source!.id;
       } else if (mode === "revise") {
         const text = checkText(request.feedback?.trim() ?? "");
-        if (source!.status !== "succeeded") throw refuse("no_candidate", "Choose a finished candidate to revise.");
-        if (!text) throw refuse("feedback_required", "Write feedback before revising.", 400);
+        if (source!.status !== "succeeded") throw refuse("no_candidate", "완성된 결과를 골라 주세요.");
+        if (!text) throw refuse("feedback_required", "피드백을 적어 주세요.", 400);
         const entry = { id: newId(), type: request.feedbackType ?? "correction", criterionId: null, judgment: null, text, createdAt: now() };
         await putAttempt(tx, source!.id, { draftNote: "", feedback: [...source!.feedback, entry] });
         parentAttemptId = source!.id;
         usedFeedbackIds = [entry.id];
       }
-      if (!userIntent) throw refuse("intent_required", "Describe how A and B should be merged.", 400);
+      if (!userIntent) throw refuse("intent_required", "A와 B를 어떻게 합칠지 적어 주세요.", 400);
 
       const attempts = await attemptsOf(tx, sessionId);
       const all = attempts.flatMap((a) => a.feedback);
@@ -191,14 +191,14 @@ export class Merges {
       const { session } = await editSession(tx, who, sessionId);
       const current = await getAttempt(tx, sessionId, attemptId);
       if (current.mode === "import" || (current.status !== "running" && current.status !== "cancelled")) {
-        throw refuse("already_finished", "This attempt is already finished.");
+        throw refuse("already_finished", "이미 끝난 시도입니다.");
       }
       if (outcome.assetId) {
-        if (current.assetId) throw refuse("already_finished", "This attempt already has an image.");
+        if (current.assetId) throw refuse("already_finished", "이미 이미지가 있는 시도입니다.");
         await requireAsset(tx, session.projectId, outcome.assetId);
       }
       const finishes = finalStatus && current.status === "running";
-      if (finishes && finalStatus === "succeeded" && !(outcome.assetId ?? current.assetId)) throw refuse("no_image", "A finished attempt needs an image.", 400);
+      if (finishes && finalStatus === "succeeded" && !(outcome.assetId ?? current.assetId)) throw refuse("no_image", "완성된 시도에는 이미지가 필요합니다.", 400);
       await putAttempt(tx, attemptId, { ...outcome, ...(finishes && { status: finalStatus }) });
       if (finishes) await putSession(tx, sessionId, { status: finalStatus === "succeeded" ? "review" : "error" });
     });
@@ -226,7 +226,7 @@ export class Merges {
   async cancelAttempt(who: Visitor, sessionId: string, attemptId: string): Promise<Session> {
     await this.db.transaction(async (tx) => {
       await editSession(tx, who, sessionId);
-      if ((await getAttempt(tx, sessionId, attemptId)).status !== "running") throw refuse("not_running", "This attempt is no longer running.");
+      if ((await getAttempt(tx, sessionId, attemptId)).status !== "running") throw refuse("not_running", "이미 끝난 시도입니다.");
       await putAttempt(tx, attemptId, { status: "cancelled" });
       const hasCandidate = (await attemptsOf(tx, sessionId)).some((a) => a.status === "succeeded");
       await putSession(tx, sessionId, { status: hasCandidate ? "review" : "draft" });
@@ -259,7 +259,7 @@ export class Merges {
     await this.db.transaction(async (tx) => {
       await openSession(tx, who, sessionId);
       const attempt = await getAttempt(tx, sessionId, attemptId);
-      if (!attempt.config?.rubric?.criteria.some((c) => c.id === criterionId)) throw notFound("Criterion");
+      if (!attempt.config?.rubric?.criteria.some((c) => c.id === criterionId)) throw notFound("평가 항목");
       const entry = { id: newId(), type: "judgment" as const, criterionId, judgment, text: "", createdAt: now() };
       await putAttempt(tx, attemptId, { feedback: [...attempt.feedback, entry] });
     });
@@ -274,10 +274,10 @@ export class Merges {
       const { session, project } = await idleSession(tx, who, sessionId);
       const { projectId } = session;
       const attempt = await getAttempt(tx, sessionId, attemptId);
-      if (attempt.status !== "succeeded") throw refuse("no_candidate", "Choose a finished candidate to approve.");
+      if (attempt.status !== "succeeded") throw refuse("no_candidate", "완성된 결과를 골라 주세요.");
       if (newBranch === null) {
         const problem = await currentBranchProblem(tx, session, project);
-        if (problem) throw refuse("branch_moved", `${problem} Save to a new branch instead.`);
+        if (problem) throw refuse("branch_moved", `${problem} 새 브랜치에 저장해 주세요.`);
       }
       const commitId = await addCommit(tx, projectId, {
         assetId: attempt.assetId!, parents: [session.baseCommitId, session.incomingCommitId], message, author, byOwner: who.isOwner,

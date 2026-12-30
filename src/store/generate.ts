@@ -95,10 +95,10 @@ async function run(
       const candidate = await shrink("candidate", asset.id, asset.blob, info.inputMaxSide);
       outcome = { evaluation: await client.evaluate({ ...input, images: [...images, candidate], plan: result.plan }) };
     } catch (error) {
-      outcome = { error: `Evaluation failed: ${(error as Error).message}` };
+      outcome = { error: `평가하지 못했습니다: ${(error as Error).message}` };
     }
     await record(outcome, "succeeded");
   } catch (error) {
-    await record({ error: (error as Error).message || "Generation failed." }, "failed");
+    await record({ error: (error as Error).message || "만들지 못했습니다." }, "failed");
   }
 }

@@ -91,7 +91,7 @@ test("a double approval creates one commit, and the session is closed", async ()
   const results = await Promise.allSettled([merges.approve(ME, s.id, id, "Merge", "Kim", "one"), merges.approve(ME, s.id, id, "Merge", "Kim", "two")]);
   expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
   expect((await state()).commits).toHaveLength(6);
-  await expect(begin({ mode: "initial" })).rejects.toThrow("already approved");
+  await expect(begin({ mode: "initial" })).rejects.toThrow("이미 완료한");
 });
 
 test("a failed approval changes nothing", async () => {
@@ -99,9 +99,9 @@ test("a failed approval changes nothing", async () => {
   const s = await generate({ mode: "initial" });
   const before = await state();
   const id = s.attempts[0]!.id;
-  await expect(merges.approve(ME, s.id, id, "Merge", "Kim", "main")).rejects.toThrow("already exists");
-  await expect(merges.approve(ME, s.id, id, " ", "Kim", "ok")).rejects.toThrow("message");
-  await expect(merges.approve(ME, s.id, id, "Merge", "", "ok")).rejects.toThrow("name");
+  await expect(merges.approve(ME, s.id, id, "Merge", "Kim", "main")).rejects.toThrow("이미 있습니다");
+  await expect(merges.approve(ME, s.id, id, " ", "Kim", "ok")).rejects.toThrow("설명");
+  await expect(merges.approve(ME, s.id, id, "Merge", "", "ok")).rejects.toThrow("닉네임");
   expect(await state()).toEqual(before);
   expect(await merges.detail(ME, s.id)).toEqual(s);
 });
@@ -112,9 +112,9 @@ test("a branch that moved is never overwritten", async () => {
   const tip = tips(demo)["form-study"]!;
   const { commitId } = await commit({ branch: "form-study", expectedTip: tip });
   const s = await merges.detail(ME, id);
-  expect(s.currentBranchProblem).toContain("new commits");
+  expect(s.currentBranchProblem).toContain("새 버전");
   expect(s.base.id, "A stays fixed").toBe(tip);
-  await expect(merges.approve(ME, s.id, s.attempts[0]!.id, "Merge", "Kim", null)).rejects.toThrow("new branch");
+  await expect(merges.approve(ME, s.id, s.attempts[0]!.id, "Merge", "Kim", null)).rejects.toThrow("새 브랜치");
   expect(tips(await state())["form-study"]).toBe(commitId);
   await merges.approve(ME, s.id, s.attempts[0]!.id, "Merge", "Kim", "merged");
 });
@@ -122,11 +122,11 @@ test("a branch that moved is never overwritten", async () => {
 test("a detached HEAD can only merge to a new branch, and HEAD cannot merge with itself", async () => {
   const { merges, repo, demo, put } = await setup();
   const { id } = demo.project;
-  await expect(merges.start(ME, id, demo.head.commitId!)).rejects.toThrow("other than HEAD");
+  await expect(merges.start(ME, id, demo.head.commitId!)).rejects.toThrow("현재 버전이 아닌");
   await repo.checkout(ME, id, { commitId: demo.commits[1]!.id });
   let s = await merges.start(ME, id, tips(demo).main!);
   s = await merges.importCandidate(ME, s.id, await put());
-  await expect(merges.approve(ME, s.id, s.attempts[0]!.id, "Merge", "Kim", null)).rejects.toThrow("detached");
+  await expect(merges.approve(ME, s.id, s.attempts[0]!.id, "Merge", "Kim", null)).rejects.toThrow("이어지지 않은");
   await merges.approve(ME, s.id, s.attempts[0]!.id, "Merge", "Kim", "merged");
 });
 
@@ -143,7 +143,7 @@ test("a result that arrives after Cancel is recorded but stays cancelled", async
   expect((await merges.cancelAttempt(ME, s.id, attemptId)).status).toBe("draft");
   const after = await merges.record(ME, s.id, attemptId, result(await put("late")), "succeeded");
   expect(after).toMatchObject({ status: "draft", attempts: [{ status: "cancelled", assetId: expect.any(String) }] });
-  await expect(merges.approve(ME, s.id, attemptId, "Merge", "Kim", "x")).rejects.toThrow("finished candidate");
+  await expect(merges.approve(ME, s.id, attemptId, "Merge", "Kim", "x")).rejects.toThrow("완성된 결과");
 });
 
 test("a finished attempt cannot be rewritten", async () => {
@@ -182,7 +182,7 @@ test("incomplete requests create no attempt", async () => {
   await expect(begin({ mode: "revise", sourceAttemptId: s.attempts[0]!.id, feedback: " " })).rejects.toThrow();
   await expect(begin({ mode: "regenerate" })).rejects.toThrow();
   await merges.update(ME, s.id, { userIntent: "  " });
-  await expect(begin({ mode: "initial" })).rejects.toThrow("Describe how");
+  await expect(begin({ mode: "initial" })).rejects.toThrow("어떻게 합칠지");
   expect((await merges.detail(ME, s.id)).attempts).toHaveLength(1);
 });
 
@@ -193,7 +193,7 @@ test("judgments are appended, and the Markdown log labels mock results", async (
   await merges.judge(ME, s.id, id, "coherence", "agree");
   s = await merges.judge(ME, s.id, id, "coherence", "disagree");
   expect(s.attempts[0]!.feedback.map((f) => f.judgment)).toEqual(["agree", "disagree"]);
-  await expect(merges.judge(ME, s.id, id, "nope", "agree")).rejects.toThrow("not found");
+  await expect(merges.judge(ME, s.id, id, "nope", "agree")).rejects.toThrow("찾을 수 없습니다");
   const text = sessionMarkdown(s);
   expect(text).toContain("MOCK, not a real evaluation");
   expect(text).toContain("> A의 형태 + B의 재질");

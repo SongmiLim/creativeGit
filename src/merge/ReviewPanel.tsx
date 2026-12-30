@@ -3,14 +3,14 @@ import type { Attempt, Feedback, FeedbackType, Judgment } from "../types";
 import { useDraft } from "./useDraft";
 
 const VERDICT = {
-  pass: { label: "Pass", tag: "green" },
-  needs_revision: { label: "Needs revision", tag: "warn" },
-  uncertain: { label: "Can't tell", tag: "" },
+  pass: { label: "통과", tag: "green" },
+  needs_revision: { label: "고쳐야 함", tag: "warn" },
+  uncertain: { label: "판단 어려움", tag: "" },
 };
 export const FEEDBACK_LABEL: Record<FeedbackType, string> = {
-  correction: "Correction: this is not what I asked for",
-  preference: "Preference: I would like it different",
-  new_requirement: "New requirement: my goal changed",
+  correction: "잘못됨: 요청한 것과 다릅니다",
+  preference: "취향: 다른 느낌이 좋겠습니다",
+  new_requirement: "새 요구: 원하는 것이 바뀌었습니다",
 };
 
 type Props = {
@@ -44,7 +44,7 @@ export function ReviewPanel({ attempt, readOnly, busy, canGenerate, onJudge, sav
           {evaluation.isMock ? (
             <p className="note warn">예시 평가입니다. 미리 써 둔 문장이며 AI가 판단한 것이 아닙니다.</p>
           ) : (
-            <p className="note">AI evaluation by {evaluation.evaluatorModel}. Advice only, the decision is yours.</p>
+            <p className="note">{evaluation.evaluatorModel}의 AI 평가입니다. 참고용이며 결정은 직접 합니다.</p>
           )}
           <div>
             {evaluation.rows.map((row) => {
@@ -58,17 +58,17 @@ export function ReviewPanel({ attempt, readOnly, busy, canGenerate, onJudge, sav
                     <span className={`tag ${VERDICT[row.verdict].tag}`}>{VERDICT[row.verdict].label}</span>
                   </div>
                   <p>{row.evidence}</p>
-                  {row.suggestedChange && <p>Suggestion: {row.suggestedChange}</p>}
+                  {row.suggestedChange && <p>제안: {row.suggestedChange}</p>}
                   <select
-                    aria-label={`Your judgment: ${label}`}
+                    aria-label={`내 판단: ${label}`}
                     value={latestJudgment(row.criterionId)}
                     disabled={readOnly || busy}
                     onChange={(event) => onJudge(row.criterionId, (event.target.value || null) as Judgment | null)}
                   >
-                    <option value="">You: not reviewed</option>
-                    <option value="agree">You: agree</option>
-                    <option value="disagree">You: disagree</option>
-                    <option value="unsure">You: unsure</option>
+                    <option value="">내 판단: 아직 안 함</option>
+                    <option value="agree">내 판단: 동의</option>
+                    <option value="disagree">내 판단: 동의하지 않음</option>
+                    <option value="unsure">내 판단: 모르겠음</option>
                   </select>
                 </div>
               );
@@ -76,7 +76,7 @@ export function ReviewPanel({ attempt, readOnly, busy, canGenerate, onJudge, sav
           </div>
         </>
       ) : (
-        <p className="note">{attempt.error ?? "Not evaluated. Review this image yourself."}</p>
+        <p className="note">{attempt.error ?? "AI 평가가 없습니다. 직접 보고 판단해 주세요."}</p>
       )}
 
       {comments.map((f) => (
@@ -84,15 +84,15 @@ export function ReviewPanel({ attempt, readOnly, busy, canGenerate, onJudge, sav
       ))}
 
       {readOnly ? (
-        note.value && <div className="note"><b>Unsent note</b><br />{note.value}</div>
+        note.value && <div className="note"><b>보내지 않은 메모</b><br />{note.value}</div>
       ) : (
         <>
           <label>
-            Your feedback
-            <textarea rows={3} value={note.value} maxLength={4000} placeholder="What should change? What must stay?" onChange={(e) => note.change(e.target.value)} />
+            피드백
+            <textarea rows={3} value={note.value} maxLength={4000} placeholder="무엇을 바꾸고 무엇을 그대로 둘까요?" onChange={(e) => note.change(e.target.value)} />
           </label>
           {hasNote && (
-            <select aria-label="Feedback type" value={type} onChange={(e) => setType(e.target.value as FeedbackType)}>
+            <select aria-label="피드백 종류" value={type} onChange={(e) => setType(e.target.value as FeedbackType)}>
               {Object.entries(FEEDBACK_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           )}
@@ -106,7 +106,7 @@ export function ReviewPanel({ attempt, readOnly, busy, canGenerate, onJudge, sav
                 onError(error);
               }
             }}
-          >↻ Regenerate</button>
+          >↻ 다시 만들기</button>
           <p className="hint" lang="ko">
             {hasNote
               ? "이 결과를 바탕으로 피드백을 반영해 다시 만듭니다. 피드백은 이 시도에 저장됩니다."
@@ -116,8 +116,8 @@ export function ReviewPanel({ attempt, readOnly, busy, canGenerate, onJudge, sav
                   ? "바꾼 요청문으로 A와 B에서 다시 만듭니다."
                   : "같은 요청으로 다른 결과를 만듭니다. 마음에 안 드는 점을 적으면 그 점을 고칩니다."}
           </p>
-          <button className="primary" disabled={busy} onClick={() => note.flush().then(onApprove, onError)}>⑂ Approve attempt {attempt.number}…</button>
-          <p className="hint">Only the approved candidate becomes a commit. The other attempts stay in this session.</p>
+          <button className="primary" disabled={busy} onClick={() => note.flush().then(onApprove, onError)}>⑂ {attempt.number}번 결과로 결정하기</button>
+          <p className="hint">결정한 결과만 새 버전이 됩니다. 나머지 시도는 기록으로 남습니다.</p>
         </>
       )}
     </>

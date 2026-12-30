@@ -23,7 +23,7 @@ export function checkoutTargets(repo: RepoState, commitId: string) {
 export function Inspector({ repo, canChange, commitId, actions }: { repo: RepoState; canChange: boolean; commitId: string | null; actions: CommitActions }) {
   const [zoomed, setZoomed] = useState(false);
   const commit = repo.commits.find((c) => c.id === commitId);
-  if (!commit) return <aside className="inspector" aria-label="선택한 이미지"><p className="hint">Select a commit to see its details.</p></aside>;
+  if (!commit) return <aside className="inspector" aria-label="선택한 이미지"><p className="hint">이미지를 고르면 자세한 내용이 나옵니다.</p></aside>;
 
   const isHead = commit.id === repo.head.commitId;
   const session = repo.sessions.find((s) => s.id === commit.mergeSessionId);
@@ -37,37 +37,37 @@ export function Inspector({ repo, canChange, commitId, actions }: { repo: RepoSt
         <span className="spacer" />
         {isHead && <span className="tag green">현재 버전</span>}
       </div>
-      <button className="image-button" onClick={() => setZoomed(true)} aria-label="View full size">
+      <button className="image-button" onClick={() => setZoomed(true)} aria-label="크게 보기">
         <Thumb assetId={commit.assetId} alt={commit.message} className="preview" />
       </button>
       <h2>{commit.message}</h2>
       <dl>
         <dt>ID</dt>
         <dd className="mono" title={commit.id}>{short(commit.id)}</dd>
-        <dt>Author</dt>
-        <dd>{commit.author} {commit.byOwner && <span className="tag green" title="Verified: made by the owner of this site">Owner</span>}</dd>
-        <dt>Created</dt>
+        <dt>만든 사람</dt>
+        <dd>{commit.author} {commit.byOwner && <span className="tag green" title="이 사이트의 주인이 만든 것으로 확인됨">주인</span>}</dd>
+        <dt>만든 날</dt>
         <dd>{formatDate(commit.createdAt)}</dd>
-        <dt>Branches</dt>
+        <dt>브랜치</dt>
         <dd>{branchesAt(repo, commit.id).join(", ") || "—"}</dd>
-        <dt>Parents</dt>
+        <dt>이전 버전</dt>
         <dd>
-          {parents.length === 0 && "— (starting image)"}
+          {parents.length === 0 && "— (시작 이미지)"}
           {parents.map((parent, i) => (
             <div key={parent.id}>{parents.length > 1 && (i === 0 ? "A · " : "B · ")}<span className="mono">{short(parent.id)}</span> {parent.message}</div>
           ))}
         </dd>
         {session && (
           <>
-            <dt>Request</dt>
+            <dt>요청문</dt>
             <dd>{session.userIntent || "—"}</dd>
-            <dt>Attempts</dt>
-            <dd>{session.attemptCount}</dd>
+            <dt>시도</dt>
+            <dd>{session.attemptCount}번</dd>
           </>
         )}
       </dl>
       <div className="actions">
-        {session && <button className="primary" onClick={() => actions.openSession(session.id)}>View merge history</button>}
+        {session && <button className="primary" onClick={() => actions.openSession(session.id)}>합친 과정 보기</button>}
         {canChange && !isHead && head && (
           <>
             <button className={session ? "" : "primary"} onClick={() => actions.merge(commit.id)}>⑂ 이 이미지와 합치기<GitTerm>merge</GitTerm></button>
@@ -77,7 +77,7 @@ export function Inspector({ repo, canChange, commitId, actions }: { repo: RepoSt
         {canChange && checkoutTargets(repo, commit.id).map(({ git, target }) => (
           <button key={git} onClick={() => actions.checkout(target)}>↪ 여기서 이어서 작업하기<GitTerm>{git}</GitTerm></button>
         ))}
-        {canChange && isHead && <button onClick={actions.importImage}>＋ Commit new image</button>}
+        {canChange && isHead && <button onClick={actions.importImage}>＋ 다음 버전 올리기<GitTerm>commit</GitTerm></button>}
         {canChange && <button onClick={() => actions.branch(commit.id)}>＋ 다른 방향으로 시도하기<GitTerm>branch</GitTerm></button>}
       </div>
       {zoomed && <Lightbox assetId={commit.assetId} title={commit.message} onClose={() => setZoomed(false)} />}

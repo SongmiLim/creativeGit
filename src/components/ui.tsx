@@ -43,7 +43,7 @@ export function Lightbox({ assetId, title, onClose }: { assetId: string; title: 
     <Dialog title={title} onClose={onClose}>
       <AssetImage className="lightbox" assetId={assetId} alt={title} />
       <div className="dialog-footer">
-        <button onClick={onClose}>Close</button>
+        <button onClick={onClose}>닫기</button>
       </div>
     </Dialog>
   );

@@ -16,24 +16,24 @@ export function ApproveDialog({ session, attempt, repo, onApprove, onClose }: {
   const [name, setName] = useState(unusedName(repo, "merged-concept"));
   const { error, busy, submit } = useSubmit(() => onApprove(message, destination === "new" ? name : null));
   return (
-    <Dialog title={`Approve attempt ${attempt.number}`} onClose={onClose}>
+    <Dialog title={`${attempt.number}번 결과로 결정하기`} onClose={onClose}>
       <form onSubmit={submit}>
-        <Thumb assetId={attempt.assetId!} alt={`Attempt ${attempt.number}`} className="dialog-preview" />
+        <Thumb assetId={attempt.assetId!} alt={`${attempt.number}번 결과`} className="dialog-preview" />
         <p className="hint">
-          Creates a merge commit with parents A <span className="mono">{short(session.base.id)}</span> and B <span className="mono">{short(session.incoming.id)}</span>.
+          A <span className="mono">{short(session.base.id)}</span>와 B <span className="mono">{short(session.incoming.id)}</span>를 합친 새 버전을 만듭니다.
         </p>
-        <label>Commit message<input autoFocus value={message} maxLength={200} placeholder="What did you combine?" onChange={(e) => setMessage(e.target.value)} /></label>
+        <label>설명<input autoFocus value={message} maxLength={200} placeholder="무엇을 합쳤나요?" onChange={(e) => setMessage(e.target.value)} /></label>
         <fieldset>
-          <legend>Save to</legend>
-          <label className="check"><input type="radio" name="destination" checked={destination === "new"} onChange={() => setDestination("new")} /> New branch (existing branches stay as they are)</label>
-          {destination === "new" && <input aria-label="New branch name" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} />}
+          <legend>저장할 곳</legend>
+          <label className="check"><input type="radio" name="destination" checked={destination === "new"} onChange={() => setDestination("new")} /> 새 브랜치 (있던 브랜치는 그대로 둡니다)</label>
+          {destination === "new" && <input aria-label="새 브랜치 이름" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} />}
           <label className="check">
             <input type="radio" name="destination" disabled={!!session.currentBranchProblem} checked={destination === "current"} onChange={() => setDestination("current")} />
-            Current branch{session.startBranch && ` (${session.startBranch})`}
+            현재 브랜치{session.startBranch && ` (${session.startBranch})`}
           </label>
-          {session.currentBranchProblem && <p className="hint">Unavailable: {session.currentBranchProblem}</p>}
+          {session.currentBranchProblem && <p className="hint">지금은 고를 수 없습니다: {session.currentBranchProblem}</p>}
         </fieldset>
-        <Footer busy={busy} error={error} label="Create merge commit" onClose={onClose} />
+        <Footer busy={busy} error={error} label="합친 버전 저장하기" onClose={onClose} />
       </form>
     </Dialog>
   );
