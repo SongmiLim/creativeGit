@@ -2,8 +2,9 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api } from "./api";
 import { CommitGraph } from "./components/CommitGraph";
 import { ContextMenu, type MenuItem } from "./components/ContextMenu";
-import { BranchDialog, ConfirmDialog, ImportDialog, MoveDialog, ProjectDialog } from "./components/dialogs";
+import { BranchDialog, ConfirmDialog, ImportDialog, MoveDialog, NicknameDialog, OwnerDialog, ProjectDialog } from "./components/dialogs";
 import { Home } from "./components/Home";
+import { nickname, signOutOwner } from "./store/client";
 import { checkoutTargets, Inspector, type CommitActions } from "./components/Inspector";
 import { Sidebar } from "./components/Sidebar";
 import { ImageBase } from "./components/ui";
@@ -24,7 +25,7 @@ const go = (projectId = "", sessionId?: string) => {
   location.hash = `/${projectId}${sessionId ? `/${sessionId}` : ""}`;
 };
 
-type Modal = { kind: "branch"; commitId: string } | { kind: "import" | "project" | "move" } | { kind: "rename" | "delete"; project: Project };
+type Modal = { kind: "branch"; commitId: string } | { kind: "import" | "project" | "move" | "nickname" | "owner"; thenMove?: boolean } | { kind: "rename" | "delete"; project: Project };
 type Toast = { text: string; isError: boolean };
 
 export function App() {
@@ -159,9 +160,38 @@ export function App() {
           }}
         />
       )}
+      {modal?.kind === "nickname" && (
+        <NicknameDialog
+          isOwner={list?.isOwner ?? false}
+          onClose={() => setModal(null)}
+          onSaved={() => {
+            setModal(null);
+            say(`Your commits will be signed ${nickname.get()}`);
+          }}
+          onOwner={() => setModal({ kind: "owner" })}
+          onSignOut={() => {
+            signOutOwner();
+            setModal(null);
+            refresh();
+            say("This browser is a visitor again");
+          }}
+        />
+      )}
+      {modal?.kind === "owner" && (
+        <OwnerDialog
+          onClose={() => setModal(null)}
+          onConfirmed={() => {
+            setModal(modal.thenMove ? { kind: "move" } : null);
+            refresh();
+            say("This browser now works as the owner");
+          }}
+        />
+      )}
       {modal?.kind === "move" && (
         <MoveDialog
           projects={local}
+          isOwner={list?.isOwner ?? false}
+          onSignIn={() => setModal({ kind: "owner", thenMove: true })}
           onClose={() => setModal(null)}
           onMoved={(id) => {
             setModal(null);
@@ -174,6 +204,11 @@ export function App() {
     </>
   );
   const brand = <button className="brand" onClick={() => go()} aria-label="All projects"><span className="brand-mark" aria-hidden="true">⑂</span>creative<span className="mint">.git</span></button>;
+  const me = (
+    <button className="small me" onClick={() => setModal({ kind: "nickname" })} aria-label={`Your nickname: ${nickname.get()}`} title="Change your nickname">
+      <span className="ellipsis">{nickname.get()}</span>{list?.isOwner && <span className="tag green">Owner</span>}<span aria-hidden="true">✎</span>
+    </button>
+  );
   const footer = (left: ReactNode) => (
     <footer className="statusbar">
       <span>{left}</span>
@@ -198,7 +233,11 @@ export function App() {
   if (!route.projectId || !repo) {
     return (
       <div className="app">
-        <header className="topbar">{brand}</header>
+        <header className="topbar">
+          {brand}
+          <span className="spacer" />
+          {me}
+        </header>
         <Home
           list={list!}
           localCount={local.length}
@@ -289,6 +328,7 @@ export function App() {
           {repo.head.branch ?? `detached @ ${short(repo.head.commitId!)}`}
         </span>
         <span className="spacer" />
+        {me}
         {!canEdit && <span className="tag">View only</span>}
         {!canEdit && <button className="primary" onClick={() => fork(repo.project)}>⑂ Fork to edit</button>}
         {canEdit && !route.sessionId && <button className="primary" onClick={actions.importImage}>＋ Import image</button>}

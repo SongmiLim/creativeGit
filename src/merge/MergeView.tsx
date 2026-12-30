@@ -304,9 +304,9 @@ function Workspace({ session, setSession, repo, status, onBack, say, onError }: 
           attempt={view}
           repo={repo}
           onClose={() => setModal(null)}
-          onApprove={async (message, author, newBranch) => {
+          onApprove={async (message, newBranch) => {
             await intent.flush();
-            const done = await api.approve(session.id, view.id, message, author, newBranch);
+            const done = await api.approve(session.id, view.id, message, newBranch);
             say(`Merge commit created on ${newBranch ?? session.startBranch}`);
             onBack(done.mergedCommitId!);
           }}

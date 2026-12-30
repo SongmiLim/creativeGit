@@ -11,14 +11,25 @@ export class AppError extends Error {
 // --- this browser ---------------------------------------------------------------
 
 const KEY = "creative-git-key"; // proves which projects are mine; losing it means view-only
+const VISITOR_KEY = "creative-git-visitor-key"; // the key this browser had before the owner signed in
 const NAME = "creative-git-name";
 
-/** The site owner opens /#owner=<key> once in each browser. The key then leaves the address bar. */
-export function acceptOwnerKey(): void {
-  const key = /^#owner=([A-Za-z0-9_-]{43})$/.exec(location.hash)?.[1];
-  if (!key) return;
+/** Signs the site owner in on this browser. The server checks the key before it is kept. */
+export async function signInOwner(typed: string): Promise<void> {
+  const key = typed.trim();
+  const isOwner = /^[A-Za-z0-9_-]{43}$/.test(key) && (await call("projects", {}, key)).isOwner;
+  if (!isOwner) throw new AppError("wrong_key", "소유자 키가 맞지 않습니다. OWNER_KEY 값을 다시 복사해 주세요.");
+  const before = visitorKey();
+  if (before !== key) localStorage.setItem(VISITOR_KEY, before);
   localStorage.setItem(KEY, key);
-  history.replaceState(null, "", location.pathname);
+}
+
+/** Goes back to the visitor this browser was, so projects made before signing in can be changed again. */
+export function signOutOwner(): void {
+  const before = localStorage.getItem(VISITOR_KEY);
+  if (before) localStorage.setItem(KEY, before);
+  else localStorage.removeItem(KEY);
+  localStorage.removeItem(VISITOR_KEY);
 }
 
 function visitorKey(): string {
@@ -30,9 +41,18 @@ function visitorKey(): string {
   return key;
 }
 
-/** Like Git's user.name: typed once, then written into every commit. */
-export const authorName = {
-  get: () => localStorage.getItem(NAME) ?? "",
+const MOODS = "Brave Calm Clever Cozy Curious Gentle Happy Jolly Lucky Mellow Quiet Shiny Sleepy Sunny Swift Witty".split(" ");
+const ANIMALS = "Badger Bear Cat Deer Duck Fox Hedgehog Koala Otter Owl Panda Penguin Rabbit Seal Squirrel Whale".split(" ");
+const pick = (words: string[]) => words[Math.floor(Math.random() * words.length)]!;
+export const randomNickname = () => `${pick(MOODS)} ${pick(ANIMALS)}`;
+
+/** Like Git's user.name: written into every commit. New visitors get a random one and can change it. */
+export const nickname = {
+  get(): string {
+    let name = localStorage.getItem(NAME);
+    if (!name) localStorage.setItem(NAME, (name = randomNickname()));
+    return name;
+  },
   set: (name: string) => localStorage.setItem(NAME, name.trim()),
 };
 
@@ -52,11 +72,11 @@ export async function request(path: string, init?: RequestInit): Promise<any> {
   return data;
 }
 
-export function call(name: string, args: object = {}): Promise<any> {
+export function call(name: string, args: object = {}, key = visitorKey()): Promise<any> {
   const body = JSON.stringify({ call: name, args });
   return request("/api/store", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "X-Creative-Git-Key": visitorKey() },
+    headers: { "Content-Type": "application/json", "X-Creative-Git-Key": key },
     body,
     keepalive: body.length < 60_000, // lets the last save finish when the page closes
   });

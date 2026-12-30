@@ -31,6 +31,7 @@ button.primary { background: var(--mint); border-color: var(--mint); color: #172
 button.primary:hover:enabled { background: #ccf0cc; }
 .ghost { background: transparent; border-color: transparent; color: var(--muted); }
 .small { padding: 6px 9px; font-size: 12px; }
+.me { display: flex; align-items: center; gap: 7px; max-width: 220px; }
 input, textarea, select {
   font: inherit; color: var(--text); background: #141715;
   border: 1px solid var(--line2); border-radius: 6px; padding: 9px 10px; width: 100%;
