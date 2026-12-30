@@ -1,6 +1,7 @@
 import { MAX_MB } from "./store/assets";
 import type { RepoState } from "./types";
 
+export const SESSION_LABEL = { draft: "작성 중", running: "만드는 중", review: "확인할 차례", error: "오류", approved: "완료", cancelled: "그만둠" };
 export const short = (id: string) => id.slice(0, 7);
 export const formatDate = (iso: string) => new Date(iso).toLocaleString();
 export const branchesAt = (repo: RepoState, commitId: string) =>
@@ -17,8 +18,8 @@ export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
 
 /** Quick check on selection. Saving decodes the file and has the final say. */
 export function fileProblem(file: File): string | null {
-  if (!IMAGE_TYPES.includes(file.type)) return "Choose a PNG, JPG or WebP image.";
-  if (file.size > MAX_MB * 1024 * 1024) return `Images can be up to ${MAX_MB} MB.`;
+  if (!IMAGE_TYPES.includes(file.type)) return "PNG, JPG, WebP 이미지를 골라 주세요.";
+  if (file.size > MAX_MB * 1024 * 1024) return `이미지는 ${MAX_MB}MB까지 올릴 수 있습니다.`;
   return null;
 }
 

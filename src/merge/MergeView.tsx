@@ -4,7 +4,7 @@ import { api, exportSession, type GenerateRequest } from "../api";
 import { ConfirmDialog } from "../components/dialogs";
 import { AssetImage, Lightbox, Thumb } from "../components/ui";
 import type { AppStatus, Attempt, Mode, RepoState, Session } from "../types";
-import { fileProblem, formatDate, IMAGE_TYPES, short } from "../util";
+import { fileProblem, formatDate, IMAGE_TYPES, SESSION_LABEL, short } from "../util";
 import { ApproveDialog } from "./ApproveDialog";
 import { ReviewPanel } from "./ReviewPanel";
 import { useDraft } from "./useDraft";
@@ -34,14 +34,15 @@ export function MergeView(props: Props) {
   if (!session) {
     return (
       <main className="empty">
-        {error ? <div role="alert"><b>{error}</b><p><button onClick={() => props.onBack()}>← Repository</button></p></div> : "Loading…"}
+        {error ? <div role="alert"><b>{error}</b><p><button onClick={() => props.onBack()}>← 버전 그래프</button></p></div> : "불러오는 중…"}
       </main>
     );
   }
   return <Workspace {...props} session={session} setSession={setSession} />;
 }
 
-const MODE_LABEL = { initial: "generate", regenerate: "regenerate", revise: "feedback", import: "import" };
+const MODE_LABEL = { initial: "만들기", regenerate: "다시 만들기", revise: "피드백 반영", import: "가져옴" };
+const ATTEMPT_LABEL = { running: "만드는 중", succeeded: "완료", failed: "실패", cancelled: "취소됨" };
 const STATUS_TAG = { draft: "", running: "warn", review: "warn", error: "red", approved: "green", cancelled: "" };
 
 function Workspace({ session, setSession, repo, status, onBack, say, onError }: Props & { session: Session; setSession: (s: Session) => void }) {
@@ -111,7 +112,7 @@ function Workspace({ session, setSession, repo, status, onBack, say, onError }: 
   };
   const start = (request: Omit<GenerateRequest, "engine">, use = engine) =>
     act(async () => {
-      if (!use) throw new Error("Still checking whether AI is available. Try again in a moment.");
+      if (!use) throw new Error("AI를 쓸 수 있는지 확인하는 중입니다. 잠시 후 다시 시도해 주세요.");
       if (request.mode !== "regenerate") await intent.flush();
       return api.generate(session.id, { ...request, engine: use });
     }, true);
@@ -138,7 +139,7 @@ function Workspace({ session, setSession, repo, status, onBack, say, onError }: 
         <span className="spacer" />
         <span className="mono muted">{short(commit.id)}</span>
       </div>
-      <button className="image-button" aria-label={`View ${role} full size`} onClick={() => setZoomed({ assetId: commit.assetId, title: `${role} · ${commit.message}` })}>
+      <button className="image-button" aria-label={`${role} 크게 보기`} onClick={() => setZoomed({ assetId: commit.assetId, title: `${role} · ${commit.message}` })}>
         <Thumb assetId={commit.assetId} alt={`${role}: ${commit.message}`} className="preview" />
       </button>
     </div>
@@ -147,21 +148,21 @@ function Workspace({ session, setSession, repo, status, onBack, say, onError }: 
   return (
     <main className="merge">
       <div className="merge-head">
-        <button className="ghost" onClick={() => onBack(session.mergedCommitId ?? undefined)}>← Repository</button>
-        <h1>Creative Merge</h1>
-        <span className={`tag ${STATUS_TAG[session.status]}`}>{session.status}</span>
+        <button className="ghost" onClick={() => onBack(session.mergedCommitId ?? undefined)}>← 버전 그래프</button>
+        <h1>이미지 합치기</h1>
+        <span className={`tag ${STATUS_TAG[session.status]}`}>{SESSION_LABEL[session.status]}</span>
         <span className="spacer" />
-        <span className="hint">{readOnly ? "Read-only history" : "Saved automatically"}</span>
+        <span className="hint">{readOnly ? "지난 기록 (보기만 가능)" : "자동으로 저장됩니다"}</span>
         <button className="small ghost" onClick={() => exportSession(session.id, "md")}>↓ Markdown</button>
         <button className="small ghost" onClick={() => exportSession(session.id, "json")}>↓ JSON</button>
-        {!readOnly && <button className="small ghost" disabled={busy} onClick={() => setModal("discard")}>Discard</button>}
+        {!readOnly && <button className="small ghost" disabled={busy} onClick={() => setModal("discard")}>그만두기</button>}
       </div>
 
-      <section className="panel" aria-label="Sources and request">
+      <section className="panel" aria-label="합칠 이미지와 요청문">
         {source("A", session.base)}
         {source("B", session.incoming)}
         <label>
-          Merge request
+          요청문
           <textarea
             rows={4}
             value={intent.value}
@@ -178,7 +179,7 @@ function Workspace({ session, setSession, repo, status, onBack, say, onError }: 
                 <b>데모 모드</b><br />
                 {isDemoPair
                   ? "지금은 이 사이트에서 AI를 쓸 수 없어 미리 준비한 이미지를 보여 줍니다. 요청문은 결과에 반영되지 않습니다."
-                  : "지금은 이 사이트에서 AI를 쓸 수 없고, 이 이미지 쌍에는 준비된 데모 이미지도 없습니다. Import candidate image로 다른 도구의 결과를 넣을 수 있습니다."}
+                  : "지금은 이 사이트에서 AI를 쓸 수 없고, 이 이미지 쌍에는 준비된 데모 이미지도 없습니다. 다른 이미지 가져오기로 다른 도구의 결과를 넣을 수 있습니다."}
               </p>
             ) : (
               <p className="hint" lang="ko">
@@ -187,8 +188,8 @@ function Workspace({ session, setSession, repo, status, onBack, say, onError }: 
                   : "AI를 쓸 수 있는지 확인하는 중입니다…"}
               </p>
             )}
-            <button className="primary" disabled={busy || !engine || !intent.value.trim()} onClick={() => start({ mode: "initial" })}>✧ Generate{session.attempts.length > 0 && " from A + B"}</button>
-            <button disabled={busy} onClick={() => fileInput.current?.click()}>＋ Import candidate image</button>
+            <button className="primary" disabled={busy || !engine || !intent.value.trim()} onClick={() => start({ mode: "initial" })}>✧ {session.attempts.length > 0 ? "A와 B에서 새로 만들기" : "만들기"}</button>
+            <button disabled={busy} onClick={() => fileInput.current?.click()}>＋ 다른 이미지 가져오기</button>
             <input
               ref={fileInput}
               type="file"
@@ -203,18 +204,18 @@ function Workspace({ session, setSession, repo, status, onBack, say, onError }: 
         )}
       </section>
 
-      <section className="candidate" aria-label="Candidate">
+      <section className="candidate" aria-label="결과">
         <div className="row">
-          <h2>{view ? `Attempt ${view.number}` : "Candidate"}</h2>
-          {view && view.id === accepted && <span className="tag green">Approved</span>}
-          {view?.isMock && <span className="tag warn">Mock image</span>}
-          {view?.mode === "import" && <span className="tag">Imported</span>}
+          <h2>{view ? `${view.number}번 결과` : "결과"}</h2>
+          {view && view.id === accepted && <span className="tag green">결정됨</span>}
+          {view?.isMock && <span className="tag warn">예시 이미지</span>}
+          {view?.mode === "import" && <span className="tag">가져옴</span>}
           <span className="spacer" />
           {view?.assetId && (
-            <div className="segmented" role="group" aria-label="Compare">
+            <div className="segmented" role="group" aria-label="비교">
               {(["none", "A", "B"] as const).map((option) => (
                 <button key={option} className="small" aria-pressed={compare === option} onClick={() => setCompare(option)}>
-                  {option === "none" ? "Result" : `vs ${option}`}
+                  {option === "none" ? "결과" : `${option}와 비교`}
                 </button>
               ))}
             </div>
@@ -223,25 +224,25 @@ function Workspace({ session, setSession, repo, status, onBack, say, onError }: 
         <div className="frame">
           {!view && (
             <div className="empty">
-              <div><b>No candidate yet</b><p>Describe what to keep from A and what to bring from B, then generate.</p></div>
+              <div><b>아직 결과가 없습니다</b><p>A에서 지킬 것과 B에서 가져올 것을 적고 만들기를 누르세요.</p></div>
             </div>
           )}
           {view?.status === "running" && (
             <div className="empty" role="status">
               <div>
                 <span className="spinner" />
-                <b>Generating attempt {view.number}…</b>
-                {canEdit && <p>Keep this tab open. You can go back to the repository meanwhile.</p>}
-                {canEdit && <button disabled={pending} onClick={() => act(() => api.cancelAttempt(session.id, view.id))}>Cancel</button>}
+                <b>{view.number}번 결과를 만드는 중…</b>
+                {canEdit && <p>이 탭을 닫지 마세요. 그동안 버전 그래프를 봐도 됩니다.</p>}
+                {canEdit && <button disabled={pending} onClick={() => act(() => api.cancelAttempt(session.id, view.id))}>취소</button>}
               </div>
             </div>
           )}
           {view && (view.status === "failed" || view.status === "cancelled") && (
             <div className="empty" role={view.status === "failed" ? "alert" : undefined}>
               <div>
-                <b>{view.status === "failed" ? "Generation failed" : "Cancelled"}</b>
-                <p>{view.error ?? "This attempt was stopped."}</p>
-                {!readOnly && <button disabled={busy || !engine} onClick={() => repeat(view)}>↻ Try again</button>}
+                <b>{view.status === "failed" ? "만들지 못했습니다" : "취소했습니다"}</b>
+                <p>{view.error ?? "중간에 멈춘 시도입니다."}</p>
+                {!readOnly && <button disabled={busy || !engine} onClick={() => repeat(view)}>↻ 다시 시도</button>}
                 {!readOnly && view.status === "failed" && engine === "live" && isDemoPair && (
                   <div className="demo-offer" lang="ko">
                     <button disabled={busy} onClick={() => start({ mode: "regenerate", sourceAttemptId: view.id }, "mock")}>데모 이미지로 체험하기</button>
@@ -255,22 +256,22 @@ function Workspace({ session, setSession, repo, status, onBack, say, onError }: 
             <>
               {compared && (
                 <figure>
-                  <AssetImage assetId={compared.assetId} alt={`Source ${compare}`} />
+                  <AssetImage assetId={compared.assetId} alt={`원본 ${compare}`} />
                   <figcaption>{compare} · {compared.message}</figcaption>
                 </figure>
               )}
               <figure>
-                <AssetImage assetId={view.assetId} alt={`Attempt ${view.number}`} />
-                {compared && <figcaption>Attempt {view.number}</figcaption>}
+                <AssetImage assetId={view.assetId} alt={`${view.number}번 결과`} />
+                {compared && <figcaption>{view.number}번 결과</figcaption>}
               </figure>
             </>
           )}
         </div>
         {session.attempts.length > 0 && (
-          <div className="attempts" role="group" aria-label="Attempts">
+          <div className="attempts" role="group" aria-label="시도 목록">
             {session.attempts.map((a) => (
               <button key={a.id} className="attempt" aria-pressed={a.id === viewId} disabled={pending} onClick={() => select(a.id)}>
-                {a.assetId && a.status === "succeeded" ? <Thumb assetId={a.assetId} alt="" /> : <span className="attempt-status">{a.status}</span>}
+                {a.assetId && a.status === "succeeded" ? <Thumb assetId={a.assetId} alt="" /> : <span className="attempt-status">{ATTEMPT_LABEL[a.status]}</span>}
                 <b>{a.number} · {MODE_LABEL[a.mode]}</b>
               </button>
             ))}
@@ -279,8 +280,8 @@ function Workspace({ session, setSession, repo, status, onBack, say, onError }: 
         {view && <AttemptRecord attempt={view} numberOf={numberOf} session={session} />}
       </section>
 
-      <section className="panel" aria-label="Review">
-        <h2>Review</h2>
+      <section className="panel" aria-label="검토">
+        <h2>검토</h2>
         {view?.status === "succeeded" ? (
           <ReviewPanel
             key={view.id}
@@ -299,7 +300,7 @@ function Workspace({ session, setSession, repo, status, onBack, say, onError }: 
             onApprove={() => setModal("approve")}
           />
         ) : (
-          <p className="hint">Evaluation and feedback appear here when a candidate is ready.</p>
+          <p className="hint">결과가 나오면 여기서 평가를 보고 피드백을 적을 수 있습니다.</p>
         )}
       </section>
 
@@ -313,16 +314,16 @@ function Workspace({ session, setSession, repo, status, onBack, say, onError }: 
           onApprove={async (message, newBranch) => {
             await intent.flush();
             const done = await api.approve(session.id, view.id, message, newBranch);
-            say(`Merge commit created on ${newBranch ?? session.startBranch}`);
+            say(`${newBranch ?? session.startBranch}에 합친 버전을 저장했습니다.`);
             onBack(done.mergedCommitId!);
           }}
         />
       )}
       {modal === "discard" && (
         <ConfirmDialog
-          title="Discard this merge?"
-          text="The session closes without a commit. Its attempts stay in the project log."
-          label="Discard merge"
+          title="합치기를 그만둘까요?"
+          text="버전은 만들어지지 않습니다. 시도한 기록은 남습니다."
+          label="그만두기"
           onClose={() => setModal(null)}
           onConfirm={async () => {
             await intent.flush();
@@ -339,23 +340,23 @@ function AttemptRecord({ attempt: a, numberOf, session }: { attempt: Attempt; nu
   const used = session.attempts.flatMap((x) => x.feedback).filter((f) => a.usedFeedbackIds.includes(f.id));
   return (
     <details className="record">
-      <summary>Attempt record</summary>
+      <summary>자세한 기록</summary>
       <dl>
-        <dt>Request</dt>
+        <dt>요청문</dt>
         <dd>{a.userIntent || "—"}</dd>
-        {a.parentAttemptId && <><dt>Started from</dt><dd>Attempt {numberOf(a.parentAttemptId)}</dd></>}
-        {a.repeatedAttemptId && <><dt>Repeats</dt><dd>Attempt {numberOf(a.repeatedAttemptId)}</dd></>}
-        {used.length > 0 && <><dt>Feedback</dt><dd>{used.map((f) => f.text).join("\n")}</dd></>}
-        {a.actualPrompt && <><dt>Prompt sent</dt><dd className="pre">{a.actualPrompt}</dd></>}
-        {a.plan != null && <><dt>Plan</dt><dd className="pre mono">{JSON.stringify(a.plan, null, 2)}</dd></>}
+        {a.parentAttemptId && <><dt>바탕</dt><dd>{numberOf(a.parentAttemptId)}번 결과</dd></>}
+        {a.repeatedAttemptId && <><dt>반복</dt><dd>{numberOf(a.repeatedAttemptId)}번과 같은 조건</dd></>}
+        {used.length > 0 && <><dt>피드백</dt><dd>{used.map((f) => f.text).join("\n")}</dd></>}
+        {a.actualPrompt && <><dt>보낸 지시문</dt><dd className="pre">{a.actualPrompt}</dd></>}
+        {a.plan != null && <><dt>계획</dt><dd className="pre mono">{JSON.stringify(a.plan, null, 2)}</dd></>}
         {a.config && (
-          <><dt>Versions</dt><dd>workflow {a.config.workflow.version} · prompt {a.config.promptVersion} · rubric {a.config.rubric?.version ?? "none"}</dd></>
+          <><dt>설정 버전</dt><dd>workflow {a.config.workflow.version} · prompt {a.config.promptVersion} · rubric {a.config.rubric?.version ?? "none"}</dd></>
         )}
-        {a.model && <><dt>Model</dt><dd>{a.model}</dd></>}
-        {a.seed != null && <><dt>Seed</dt><dd>{a.seed}</dd></>}
-        {a.durationMs != null && <><dt>Time</dt><dd>{(a.durationMs / 1000).toFixed(1)} s</dd></>}
-        {a.model && <><dt>Cost</dt><dd>{a.cost == null ? "Unknown" : `$${a.cost.toFixed(4)}`}</dd></>}
-        <dt>Created</dt>
+        {a.model && <><dt>모델</dt><dd>{a.model}</dd></>}
+        {a.seed != null && <><dt>시드</dt><dd>{a.seed}</dd></>}
+        {a.durationMs != null && <><dt>걸린 시간</dt><dd>{(a.durationMs / 1000).toFixed(1)}초</dd></>}
+        {a.model && <><dt>비용</dt><dd>{a.cost == null ? "알 수 없음" : `$${a.cost.toFixed(4)}`}</dd></>}
+        <dt>만든 날</dt>
         <dd>{formatDate(a.createdAt)}</dd>
       </dl>
     </details>

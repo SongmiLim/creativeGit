@@ -21,7 +21,7 @@ export const read = <T>(db: Database, work: (tx: Tx) => Promise<T>) =>
 
 /** A request that breaks a rule. The message is shown to the user. */
 export const refuse = (code: string, message: string, status = 409) => new ServerError(status, code, message);
-export const notFound = (what: string) => refuse("not_found", `${what} not found.`, 404);
+export const notFound = (what: string) => refuse("not_found", `찾을 수 없습니다: ${what}`, 404);
 export const now = () => new Date().toISOString();
 export const newId = () => randomUUID().replaceAll("-", "");
 

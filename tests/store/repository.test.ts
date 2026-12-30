@@ -160,7 +160,7 @@ test("HEAD cannot be archived, and an archived branch cannot be used until resto
   const archived = await repo.archiveBranch(ME, id, "main");
   await expect(repo.checkout(ME, id, { branch: "main" })).rejects.toMatchObject({ code: "not_found" });
   await expect(commit({ branch: "main", expectedTip: tips(demo).main! })).rejects.toMatchObject({ code: "not_found" });
-  await expect(repo.createBranch(ME, id, "Main", demo.commits[0]!.id, false)).rejects.toThrow("An archived branch named main");
+  await expect(repo.createBranch(ME, id, "Main", demo.commits[0]!.id, false)).rejects.toThrow("main 브랜치가 이미 보관함에");
   expect(await repo.state(ME, id)).toEqual(archived);
 });
 
@@ -177,11 +177,11 @@ test("commits and images of another project are not reachable", async () => {
   const { repo, demo } = store;
   const other = (await repo.createProject(ME, "Other")).project.id;
   const foreign = demo.commits[0]!;
-  await expect(repo.checkout(ME, other, { commitId: foreign.id })).rejects.toThrow("Commit not found");
+  await expect(repo.checkout(ME, other, { commitId: foreign.id })).rejects.toThrow("찾을 수 없습니다: 버전");
   const target = { message: "x", author: "x", branch: "x", createBranch: true };
-  await expect(repo.commitImage(ME, other, foreign.assetId, { ...target, expectedTip: null })).rejects.toThrow("Image not found");
+  await expect(repo.commitImage(ME, other, foreign.assetId, { ...target, expectedTip: null })).rejects.toThrow("찾을 수 없습니다: 이미지");
   const assetId = await upload(store, ME, other);
-  await expect(repo.commitImage(ME, other, assetId, { ...target, expectedTip: foreign.id })).rejects.toThrow("Commit not found");
+  await expect(repo.commitImage(ME, other, assetId, { ...target, expectedTip: foreign.id })).rejects.toThrow("찾을 수 없습니다: 버전");
 });
 
 test("the database itself refuses to rewrite history or break references", async () => {

@@ -57,8 +57,8 @@ export class Assets {
 
   /** Reserves room for an image and says where to upload it. */
   async begin(who: Visitor, projectId: string, asset: AssetInfo): Promise<Upload> {
-    if (asset.bytes > LIMITS.image) throw refuse("file_too_large", `Images can be up to ${LIMITS.image / MB} MB.`, 413);
-    if (asset.thumbBytes > LIMITS.thumb || asset.width * asset.height > LIMITS.pixels) throw refuse("image_too_large", "The image is too large.", 413);
+    if (asset.bytes > LIMITS.image) throw refuse("file_too_large", `이미지는 ${LIMITS.image / MB}MB까지 올릴 수 있습니다.`, 413);
+    if (asset.thumbBytes > LIMITS.thumb || asset.width * asset.height > LIMITS.pixels) throw refuse("image_too_large", "이미지가 너무 큽니다.", 413);
     await this.clearUnfinished(who);
     const stored = await this.db.transaction(async (tx) => {
       const project = await editProject(tx, who, projectId);

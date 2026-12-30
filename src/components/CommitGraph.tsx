@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CARD, layoutGraph } from "../graphLayout";
 import type { RepoState } from "../types";
 import { branchesAt, menuPoint, short } from "../util";
-import { Thumb } from "./ui";
+import { GitTerm, Thumb } from "./ui";
 
 const LANE_COLORS = ["#7f9f83", "#8d7dbb", "#b39a6b", "#6b9ca3", "#a9808a"];
 const clampZoom = (zoom: number) => Math.min(1.5, Math.max(0.4, zoom));
@@ -46,22 +46,22 @@ export function CommitGraph({ repo, selectedId, onSelect, onMenu, onImport }: Pr
   };
 
   return (
-    <section className="canvas" aria-label="Commit graph">
+    <section className="canvas" aria-label="버전 그래프">
       <div className="canvas-bar">
-        <h1>Commit graph</h1>
+        <h1>버전 그래프</h1>
         <span className="spacer" />
-        <button className="small ghost" aria-label="Zoom out" onClick={() => setZoom((z) => clampZoom(z - 0.1))}>−</button>
+        <button className="small ghost" aria-label="축소" onClick={() => setZoom((z) => clampZoom(z - 0.1))}>−</button>
         <span className="mono muted">{Math.round(zoom * 100)}%</span>
-        <button className="small ghost" aria-label="Zoom in" onClick={() => setZoom((z) => clampZoom(z + 0.1))}>＋</button>
-        <button className="small" onClick={fit} disabled={!nodes.length}>Fit</button>
+        <button className="small ghost" aria-label="확대" onClick={() => setZoom((z) => clampZoom(z + 0.1))}>＋</button>
+        <button className="small" onClick={fit} disabled={!nodes.length}>맞추기</button>
       </div>
       <div className="stage" ref={stage}>
         {nodes.length === 0 && (
           <div className="empty">
             <div>
-              <b>No commits yet</b>
-              {repo.project.mine && <p>Import an image to create the first commit.</p>}
-              {repo.project.mine && <button className="primary" onClick={onImport}>＋ Import image</button>}
+              <b>아직 이미지가 없습니다</b>
+              {repo.project.mine && <p>첫 이미지를 추가해 보세요.</p>}
+              {repo.project.mine && <button className="primary" onClick={onImport}>＋ 이미지 추가하기</button>}
             </div>
           </div>
         )}
@@ -91,7 +91,7 @@ export function CommitGraph({ repo, selectedId, onSelect, onMenu, onImport }: Pr
                   data-commit={commit.id}
                   className={`card ${commit.id === selectedId ? "selected" : ""} ${isHead ? "head" : ""}`}
                   style={{ left: x, top: y, width: CARD.width, height: CARD.height }}
-                  aria-label={`${commit.message}${isHead ? ", current HEAD" : ""}`}
+                  aria-label={`${commit.message}${isHead ? ", 현재 버전" : ""}`}
                   aria-pressed={commit.id === selectedId}
                   onClick={() => onSelect(commit.id)}
                   onContextMenu={(event) => {
@@ -109,11 +109,11 @@ export function CommitGraph({ repo, selectedId, onSelect, onMenu, onImport }: Pr
                     </span>
                   )}
                   <Thumb assetId={commit.assetId} alt="" className="card-image" />
-                  {isHead && <span className="head-mark">HEAD</span>}
+                  {isHead && <span className="head-mark">현재 버전</span>}
                   <span className="card-title">{commit.message}</span>
                   <span className="card-meta">
                     <span className="mono">{short(commit.id)}</span>
-                    {isMerge ? <span className="mint">⑂ Merge</span> : <span>Commit</span>}
+                    {isMerge ? <span className="mint">⑂ 합친 버전</span> : <span>버전</span>}
                   </span>
                 </button>
               );
@@ -122,9 +122,9 @@ export function CommitGraph({ repo, selectedId, onSelect, onMenu, onImport }: Pr
         </div>
       </div>
       <div className="legend">
-        <span><i className="swatch head" /> HEAD</span>
-        <span><i className="swatch selected" /> Selected</span>
-        {repo.project.mine && <span>Right-click a commit for actions</span>}
+        <span><i className="swatch head" /> 현재 버전<GitTerm>HEAD</GitTerm></span>
+        <span><i className="swatch selected" /> 선택한 이미지</span>
+        <span>이미지를 우클릭하면 메뉴가 나옵니다</span>
       </div>
     </section>
   );

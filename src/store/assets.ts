@@ -25,7 +25,7 @@ export const decodeInBrowser: Decoder = async (blob) => {
       context.imageSmoothingQuality = "high";
       context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
       return new Promise((resolve, reject) =>
-        canvas.toBlob((result) => (result ? resolve(result) : reject(new Error("Could not resize the image."))), type, 0.82),
+        canvas.toBlob((result) => (result ? resolve(result) : reject(new Error("이미지 크기를 줄이지 못했습니다."))), type, 0.82),
       );
     },
   };
@@ -42,15 +42,15 @@ function sniffMime(head: Uint8Array): string | null {
 
 /** Validates by decoding, and makes the small version. */
 export async function prepareAsset(file: Blob, decode: Decoder): Promise<PreparedAsset> {
-  if (file.size > MAX_MB * 1024 * 1024) throw new AppError("file_too_large", `Images can be up to ${MAX_MB} MB.`);
+  if (file.size > MAX_MB * 1024 * 1024) throw new AppError("file_too_large", `이미지는 ${MAX_MB}MB까지 올릴 수 있습니다.`);
   const data = await file.arrayBuffer();
   const mime = sniffMime(new Uint8Array(data));
   const blob = new Blob([data], { type: mime ?? "" });
   const picture = mime && (await decode(blob).catch(() => null));
-  if (!picture) throw new AppError("bad_image", "Choose a valid PNG, JPG or WebP image.");
+  if (!picture) throw new AppError("bad_image", "열 수 있는 PNG, JPG, WebP 이미지를 골라 주세요.");
   try {
     const { width, height } = picture;
-    if (width * height > MAX_PIXELS) throw new AppError("image_too_large", "The image has too many pixels (50 MP maximum).");
+    if (width * height > MAX_PIXELS) throw new AppError("image_too_large", "이미지가 너무 큽니다(최대 5천만 화소).");
     const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
     const id = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
     const thumb = await picture.toBlob(THUMB_SIZE, "image/webp");

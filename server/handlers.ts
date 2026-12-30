@@ -89,12 +89,12 @@ export function route(handle: (request: Request) => Promise<unknown>) {
       // Other websites must not spend this site's quota through a visitor's browser.
       const origin = request.headers.get("origin");
       const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
-      if (origin && host && URL.parse(origin)?.host !== host) throw new ServerError(403, "bad_origin", "Request blocked.");
+      if (origin && host && URL.parse(origin)?.host !== host) throw new ServerError(403, "bad_origin", "허용되지 않은 요청입니다.");
       return Response.json(await handle(request), { headers: { "Cache-Control": "no-store" } });
     } catch (error) {
       if (error instanceof ServerError) return Response.json({ code: error.code, message: error.message }, { status: error.status });
       console.error(error); // details stay in the server log
-      return Response.json({ code: "server_error", message: "The server failed unexpectedly. See the server log." }, { status: 500 });
+      return Response.json({ code: "server_error", message: "서버에 문제가 생겼습니다. 잠시 후 다시 시도해 주세요." }, { status: 500 });
     }
   };
 }
@@ -103,7 +103,7 @@ type Fields = Record<string, unknown>;
 
 /** The body is a form: `request` (JSON) and one PNG file per entry of request.images. */
 async function readForm(request: Request): Promise<{ fields: Fields; images: InputImage[] }> {
-  if (Number(request.headers.get("content-length") ?? 0) > MAX_BODY) throw new ServerError(413, "too_large", "The images are too large to send.");
+  if (Number(request.headers.get("content-length") ?? 0) > MAX_BODY) throw new ServerError(413, "too_large", "이미지가 너무 커서 보낼 수 없습니다.");
   let form: FormData;
   let fields: Fields;
   try {
@@ -128,7 +128,7 @@ async function readForm(request: Request): Promise<{ fields: Fields; images: Inp
 
 function parseRequest(fields: Fields, images: InputImage[], maxSide: number): MergeRequest {
   const { intent, feedback = [], sequence = 0 } = fields;
-  if (typeof intent !== "string" || !intent.trim() || intent.length > MAX_TEXT) throw badRequest("Describe how A and B should be merged.");
+  if (typeof intent !== "string" || !intent.trim() || intent.length > MAX_TEXT) throw badRequest("A와 B를 어떻게 합칠지 적어 주세요.");
   if (!Array.isArray(feedback) || feedback.length > 20 || feedback.some((f) => typeof f !== "string" || f.length > MAX_TEXT)) throw badRequest("The feedback is not valid.");
   const roles = images.map((image) => image.role).join();
   if (roles !== "A,B" && roles !== "A,B,candidate") throw badRequest("A and B are required.");
