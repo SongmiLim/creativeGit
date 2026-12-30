@@ -74,8 +74,8 @@ export function Inspector({ repo, canChange, commitId, actions }: { repo: RepoSt
             <p className="hint">A(현재 버전): {head.message}<br />B(이 이미지): {commit.message}</p>
           </>
         )}
-        {canChange && checkoutTargets(repo, commit.id).map(({ git, target }) => (
-          <button key={git} onClick={() => actions.checkout(target)}>↪ 여기서 이어서 작업하기<GitTerm>{git}</GitTerm></button>
+        {canChange && checkoutTargets(repo, commit.id).map(({ git, target }, _, all) => (
+          <button key={git} onClick={() => actions.checkout(target)}>↪ 여기서 이어서 작업하기<GitTerm>{all.length > 1 ? git : "checkout"}</GitTerm></button>
         ))}
         {canChange && isHead && <button onClick={actions.importImage}>＋ 다음 버전 올리기<GitTerm>commit</GitTerm></button>}
         {canChange && <button onClick={() => actions.branch(commit.id)}>＋ 다른 방향으로 시도하기<GitTerm>branch</GitTerm></button>}
