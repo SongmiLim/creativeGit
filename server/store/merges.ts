@@ -2,6 +2,7 @@
 //
 // The browser runs the AI steps (POST /api/merge, /api/evaluate) and reports back here: `begin`
 // before, `record` after. Neither touches commits or branches. Only `approve` does.
+import type { Base } from "../config.js";
 import type { Attempt, Criterion, FeedbackType, Judgment, Session, Verdict } from "../types.js";
 import { type Database, find, insert, newId, notFound, now, read, refuse, type Tx, update } from "./db.js";
 import {
@@ -12,6 +13,7 @@ import { fixRubric } from "./rubrics.js";
 export const MAX_TEXT = 4000;
 const MAX_ATTEMPTS = 100; // per session
 const MAX_SESSIONS = 200; // per project
+const MAX_USED = { entries: 20, characters: 8000 }; // feedback sent with one attempt; the oldest is left out first
 
 type SessionRow = Omit<Session, "base" | "incoming" | "currentBranchProblem" | "attempts"> & { baseCommitId: string; incomingCommitId: string };
 type AttemptRow = Attempt & { projectId: string; sessionId: string };
@@ -81,23 +83,37 @@ async function currentBranchProblem(tx: Tx, session: SessionRow, project: Projec
 export type BeginRequest = {
   attemptId: string; // chosen by the browser, which marks it as its own before asking
   /**
-   * initial:    the current request, from A and B
+   * initial:    the current request, from A and B, without feedback
    * regenerate: the recorded request, images and feedback of `sourceAttemptId` again
-   * revise:     the current request plus feedback, starting from `sourceAttemptId`
+   * revise:     the current request plus feedback. From A and B again with all feedback of this
+   *             session, or with `continueFrom` from `sourceAttemptId` with only the new feedback
    */
   mode: "initial" | "regenerate" | "revise";
-  sourceAttemptId?: string;
+  sourceAttemptId?: string; // revise: the attempt the feedback is about
+  base?: Base; // ignored by regenerate, which repeats the recorded one
+  continueFrom?: boolean;
   feedback?: string;
   feedbackType?: FeedbackType;
   author?: string; // of the feedback
 };
 /** What the engine needs for this attempt. */
-export type Job = { inputAssetIds: string[]; userIntent: string; feedback: string[]; sequence: number; session: Session };
+export type Job = { base: Base; inputAssetIds: string[]; // the base first
+  userIntent: string; feedback: string[]; sequence: number; session: Session };
 
 /** What the browser may report about an attempt it ran. */
 export type Outcome = Partial<
   Pick<Attempt, "assetId" | "isMock" | "model" | "parameters" | "seed" | "actualPrompt" | "plan" | "cost" | "config" | "evaluation" | "error" | "durationMs">
 >;
+
+const written = (attempts: AttemptRow[]) =>
+  attempts.flatMap((a) => a.feedback).filter((f) => f.type !== "judgment" && f.type !== "check").sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+
+/** The newest feedback that fits, oldest first. */
+function latest(entries: Attempt["feedback"]) {
+  let characters = 0;
+  const from = entries.findLastIndex((f, i) => entries.length - i > MAX_USED.entries || (characters += f.text.length) > MAX_USED.characters);
+  return entries.slice(from + 1);
+}
 
 export class Merges {
   constructor(private db: Database, private starter: Criterion[]) {}
@@ -148,6 +164,7 @@ export class Merges {
       const { session } = await idleSession(tx, who, sessionId);
       const { mode, attemptId } = request;
       const source = request.sourceAttemptId ? await getAttempt(tx, sessionId, request.sourceAttemptId) : null;
+      let base = request.base ?? "A";
       let userIntent = session.userIntent.trim();
       let parentAttemptId: string | null = null;
       let repeatedAttemptId: string | null = null;
@@ -156,15 +173,17 @@ export class Merges {
       if (mode === "regenerate") {
         if (source!.mode === "import") throw refuse("nothing_to_repeat", "가져온 이미지는 피드백을 적어야 다시 만들 수 있습니다.");
         ({ userIntent, parentAttemptId, usedFeedbackIds } = source!);
+        base = (source!.parameters?.base as Base | undefined) ?? "A"; // attempts from before the choice existed
         repeatedAttemptId = source!.id;
       } else if (mode === "revise") {
         const text = checkText(request.feedback?.trim() ?? "");
         if (source!.status !== "succeeded") throw refuse("no_candidate", "완성된 결과를 골라 주세요.");
-        if (!text) throw refuse("feedback_required", "피드백을 적어 주세요.", 400);
+        const earlier = request.continueFrom ? [] : written(await attemptsOf(tx, sessionId));
+        if (!text && !earlier.length) throw refuse("feedback_required", "피드백을 적어 주세요.", 400);
         const entry = { id: newId(), type: request.feedbackType ?? "correction", criterionId: null, judgment: null, text, ...(request.author?.trim() && { author: checkAuthor(request.author) }), createdAt: now() };
-        await putAttempt(tx, source!.id, { draftNote: "", feedback: [...source!.feedback, entry] });
-        parentAttemptId = source!.id;
-        usedFeedbackIds = [entry.id];
+        if (text) await putAttempt(tx, source!.id, { draftNote: "", feedback: [...source!.feedback, entry] });
+        if (request.continueFrom) parentAttemptId = source!.id;
+        usedFeedbackIds = latest(text ? [...earlier, entry] : earlier).map((f) => f.id);
       }
       if (!userIntent) throw refuse("intent_required", "A와 B를 어떻게 합칠지 적어 주세요.", 400);
 
@@ -172,14 +191,15 @@ export class Merges {
       const all = attempts.flatMap((a) => a.feedback);
       const feedback = usedFeedbackIds.map((id) => all.find((f) => f.id === id)!.text);
       const sequence = attempts.filter((a) => a.status === "succeeded" && a.mode !== "import").length;
+      const a = (await getCommit(tx, session.projectId, session.baseCommitId)).assetId;
+      const b = (await getCommit(tx, session.projectId, session.incomingCommitId)).assetId;
       const inputAssetIds = [
-        (await getCommit(tx, session.projectId, session.baseCommitId)).assetId,
-        (await getCommit(tx, session.projectId, session.incomingCommitId)).assetId,
+        ...(base === "B" ? [b, a] : [a, b]),
         ...(parentAttemptId ? [(await getAttempt(tx, sessionId, parentAttemptId)).assetId!] : []),
       ];
-      await addAttempt(tx, session, { id: attemptId, mode, status: "running", userIntent, parentAttemptId, repeatedAttemptId, usedFeedbackIds, inputAssetIds });
+      await addAttempt(tx, session, { id: attemptId, mode, status: "running", userIntent, parentAttemptId, repeatedAttemptId, usedFeedbackIds, inputAssetIds, parameters: { base } });
       await putSession(tx, sessionId, { status: "running", selectedAttemptId: attemptId });
-      return { inputAssetIds, userIntent, feedback, sequence };
+      return { base, inputAssetIds, userIntent, feedback, sequence };
     });
     return { ...job, session: await this.detail(who, sessionId) };
   }
@@ -201,7 +221,9 @@ export class Merges {
       }
       const finishes = finalStatus && current.status === "running";
       if (finishes && finalStatus === "succeeded" && !(outcome.assetId ?? current.assetId)) throw refuse("no_image", "완성된 시도에는 이미지가 필요합니다.", 400);
-      await putAttempt(tx, attemptId, { ...outcome, ...(finishes && { status: finalStatus }) });
+      await putAttempt(tx, attemptId, {
+        ...outcome, ...(outcome.parameters && { parameters: { ...outcome.parameters, ...current.parameters } }), ...(finishes && { status: finalStatus }),
+      });
       if (finishes) await putSession(tx, sessionId, { status: finalStatus === "succeeded" ? "review" : "error" });
     });
     return this.detail(who, sessionId);

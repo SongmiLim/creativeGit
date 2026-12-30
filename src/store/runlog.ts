@@ -16,6 +16,7 @@ export function sessionMarkdown(s: Session): string {
   for (const a of s.attempts) {
     const source = a.isMock ? "MOCK" : a.mode === "import" ? "imported image" : (a.model ?? "none");
     out.push(`## Attempt ${a.number} (${a.mode}, ${a.status})`, "", `- Source: ${source}`);
+    if (a.parameters?.base) out.push(`- Base: ${a.parameters.base}`);
     if (a.parentAttemptId) out.push(`- Revised from attempt ${number(a.parentAttemptId)}`);
     if (a.repeatedAttemptId) out.push(`- Same conditions as attempt ${number(a.repeatedAttemptId)}`);
     if (a.config) {

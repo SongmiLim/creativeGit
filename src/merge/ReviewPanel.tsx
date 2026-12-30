@@ -21,16 +21,19 @@ type Props = {
   canGenerate: boolean; // false until the server has said whether AI is on
   onJudge: (criterionId: string, judgment: Judgment | null) => void;
   saveNote: (note: string) => Promise<unknown>;
-  requestChanged: boolean; // the merge request was edited after this attempt
-  onRegenerate: (feedback: string, type: FeedbackType) => Promise<void>;
+  requestChanged: boolean; // the request or the base was changed after this attempt
+  earlierFeedback: number; // how many are already written in this merge
+  onRegenerate: (feedback: string, type: FeedbackType, continueFrom: boolean) => Promise<void>;
   onApprove: () => void;
   onError: (error: unknown) => void;
 };
 
 /** Mounted with key={attempt.id}, so each attempt keeps its own note. */
-export function ReviewPanel({ attempt, checklist, readOnly, busy, canGenerate, onJudge, saveNote, requestChanged, onRegenerate, onApprove, onError }: Props) {
+export function ReviewPanel({ attempt, checklist, readOnly, busy, canGenerate, onJudge, saveNote, requestChanged, earlierFeedback, onRegenerate, onApprove, onError }: Props) {
   const note = useDraft(attempt.draftNote, saveNote, onError);
   const [type, setType] = useState<FeedbackType>("correction");
+  // An imported image is there to be worked on, so it is the usual starting point.
+  const [continues, setContinues] = useState(attempt.mode === "import");
   const hasNote = note.value.trim() !== "";
   const { evaluation } = attempt;
   const criterion = (id: string) => attempt.config?.rubric?.criteria.find((c) => c.id === id);
@@ -99,12 +102,15 @@ export function ReviewPanel({ attempt, checklist, readOnly, busy, canGenerate, o
               {Object.entries(FEEDBACK_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           )}
+          {hasNote && (
+            <label className="row"><input type="checkbox" checked={continues} onChange={(e) => setContinues(e.target.checked)} />이 결과에서 이어서 고치기</label>
+          )}
           <button
             disabled={busy || !canGenerate || (!hasNote && attempt.mode === "import")}
             onClick={async () => {
               try {
                 await note.flush();
-                await onRegenerate(note.value.trim(), type);
+                await onRegenerate(note.value.trim(), type, continues);
               } catch (error) {
                 onError(error);
               }
@@ -112,11 +118,13 @@ export function ReviewPanel({ attempt, checklist, readOnly, busy, canGenerate, o
           >↻ 다시 만들기</button>
           <p className="hint" lang="ko">
             {hasNote
-              ? "이 결과를 바탕으로 피드백을 반영해 다시 만듭니다. 피드백은 이 시도에 저장됩니다."
+              ? continues
+                ? "이 결과에서 적은 부분만 고칩니다. 여러 번 이어서 고치면 원본에서 멀어질 수 있습니다. 피드백은 이 시도에 저장됩니다."
+                : `원본 A와 B에서 다시 만듭니다. ${earlierFeedback ? `지금까지의 피드백 ${earlierFeedback}개도 함께 반영합니다.` : "적은 피드백을 반영합니다."} 피드백은 이 시도에 저장됩니다.`
               : attempt.mode === "import"
                 ? "가져온 이미지는 피드백을 적어야 다시 만들 수 있습니다."
                 : requestChanged
-                  ? "바꾼 요청문으로 A와 B에서 다시 만듭니다."
+                  ? `바꾼 요청으로 A와 B에서 다시 만듭니다.${earlierFeedback ? ` 지금까지의 피드백 ${earlierFeedback}개도 반영합니다.` : ""}`
                   : "같은 요청으로 다른 결과를 만듭니다. 마음에 안 드는 점을 적으면 그 점을 고칩니다."}
           </p>
           <button className="primary" disabled={busy} onClick={() => note.flush().then(onApprove, onError)}>⑂ {attempt.number}번 결과로 결정하기</button>

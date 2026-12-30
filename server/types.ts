@@ -76,7 +76,7 @@ export type Attempt = {
   number: number;
   mode: "initial" | "regenerate" | "revise" | "import";
   status: "running" | "succeeded" | "failed" | "cancelled";
-  parentAttemptId: string | null; // candidate used as the starting image
+  parentAttemptId: string | null; // candidate it continues from; null = made from A and B
   repeatedAttemptId: string | null; // attempt whose conditions were reused
   userIntent: string; // the request as it was at this moment
   usedFeedbackIds: string[];
@@ -85,7 +85,7 @@ export type Attempt = {
   assetId: string | null;
   isMock: boolean;
   model: string | null;
-  parameters: Record<string, unknown> | null;
+  parameters: Record<string, unknown> | null; // of the generator, plus the chosen `base`
   seed: number | null;
   actualPrompt: string | null;
   plan: Record<string, unknown> | null;

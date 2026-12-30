@@ -38,7 +38,8 @@ export function mockAdapters(root: string, delayMs: number): { generator: ImageG
     generator: {
       async generate(_prompt, request) {
         await new Promise((resolve) => setTimeout(resolve, delayMs));
-        if (request.images[0]?.assetId !== DEMO_PAIR[0] || request.images[1]?.assetId !== DEMO_PAIR[1]) {
+        const idOf = (role: "A" | "B") => request.images.find((image) => image.role === role)?.assetId;
+        if (idOf("A") !== DEMO_PAIR[0] || idOf("B") !== DEMO_PAIR[1]) {
           throw stepError("이 이미지 쌍에는 준비된 데모 이미지가 없습니다. 다른 이미지 가져오기로 다른 도구의 결과를 넣어 이어갈 수 있습니다.", "mock_unavailable");
         }
         const name = CANDIDATES[Math.min(request.sequence, CANDIDATES.length - 1)]!;

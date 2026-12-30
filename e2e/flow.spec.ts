@@ -57,7 +57,7 @@ test("merge: generate, regenerate with feedback, review an older attempt, approv
   await review(page).getByRole("button", { name: "다시 만들기" }).click();
   await expect(page.getByRole("img", { name: "2번 결과" })).toBeVisible();
   await page.getByText("자세한 기록").click();
-  await expect(page.locator(".record")).toContainText("1번 결과");
+  await expect(page.locator(".record")).toContainText("A에서 바꾸기");
   await expect(page.locator(".record .pre")).toContainText("A의 비례를 유지해");
 
   await attempts(page).first().click();
@@ -104,10 +104,47 @@ test("regenerate without feedback repeats the request, or uses an edited one", a
   await page.getByText("자세한 기록").click();
   await expect(page.locator(".record")).toContainText("1번과 같은 조건");
   await page.getByRole("textbox", { name: "요청문" }).fill("A의 형태에 B의 색만 입혀줘.");
-  await expect(review(page)).toContainText("바꾼 요청문으로");
+  await expect(review(page)).toContainText("바꾼 요청으로");
   await review(page).getByRole("button", { name: "다시 만들기" }).click();
   await expect(page.getByRole("img", { name: "3번 결과" })).toBeVisible();
   await expect(page.locator(".record")).toContainText("B의 색만 입혀줘");
+});
+
+test("choose the base, collect feedback, and continue from a result only when asked", async ({ page }) => {
+  const sent = await fakeLiveServer(page, {
+    status: 200,
+    body: {
+      image: readFileSync(image("c2")).toString("base64"), model: "@cf/x/fake-model", isMock: false, seed: 1, cost: null, parameters: {}, plan: null, prompt: "p",
+      config: { workflow: { version: "baseline-v1", evaluator: null }, promptVersion: "baseline-v1", prompts: {}, rubric: null },
+    },
+  });
+  const said = () => JSON.parse(Buffer.from(sent.at(-1)!.match(/\{"mode".*\}/)![0], "latin1").toString("utf8"));
+  const roles = () => said().images.map((i: { role: string }) => i.role).join();
+  await openDemoMerge(page);
+  const bases = page.getByRole("group", { name: "무엇을 바탕으로 할까요?" });
+  await expect(bases.getByRole("button", { name: "A에서 바꾸기" })).toHaveAttribute("aria-pressed", "true");
+  await bases.getByRole("button", { name: "B에서 바꾸기" }).click();
+  await page.getByRole("button", { name: /^✧/ }).click();
+  await expect(page.getByRole("img", { name: "1번 결과" })).toBeVisible();
+  expect([said().base, roles()]).toEqual(["B", "B,A"]);
+
+  await review(page).getByRole("textbox", { name: "피드백" }).fill("그림자가 생겼어");
+  await review(page).getByRole("button", { name: "다시 만들기" }).click();
+  await expect(page.getByRole("img", { name: "2번 결과" })).toBeVisible();
+  await review(page).getByRole("textbox", { name: "피드백" }).fill("색이 달라");
+  await expect(review(page)).toContainText("지금까지의 피드백 1개도 함께 반영");
+  await page.screenshot({ path: "test-results/base.png", fullPage: true });
+  await review(page).getByRole("button", { name: "다시 만들기" }).click();
+  await expect(page.getByRole("img", { name: "3번 결과" })).toBeVisible();
+  expect([said().feedback, roles()]).toEqual([["그림자가 생겼어", "색이 달라"], "B,A"]);
+
+  await review(page).getByRole("textbox", { name: "피드백" }).fill("더 밝게");
+  await review(page).getByRole("checkbox", { name: "이 결과에서 이어서 고치기" }).check();
+  await review(page).getByRole("button", { name: "다시 만들기" }).click();
+  await expect(page.getByRole("img", { name: "4번 결과" })).toBeVisible();
+  expect([said().feedback, roles()]).toEqual([["더 밝게"], "B,A,candidate"]);
+  await page.reload();
+  await expect(bases.getByRole("button", { name: "B에서 바꾸기" })).toHaveAttribute("aria-pressed", "true");
 });
 
 test("cancel, then try again", async ({ page }) => {
@@ -246,7 +283,7 @@ test("panels do not overflow sideways", async ({ page }) => {
 /** Pretends the server has AI credentials. The answer is a local file, so nothing is billed. */
 async function fakeLiveServer(page: Page, merge: { status: number; body: object }) {
   await page.route("**/api/status", (route) =>
-    route.fulfill({ json: { mock: { workflow: "mock-v0", inputMaxSide: 496, model: "mock" }, live: { workflow: "baseline-v0", inputMaxSide: 496, model: "@cf/x/fake-model" } } }),
+    route.fulfill({ json: { mock: { workflow: "mock-v0", inputMaxSide: 496, model: "mock" }, live: { workflow: "baseline-v1", inputMaxSide: 496, model: "@cf/x/fake-model" } } }),
   );
   const sent: string[] = [];
   await page.route("**/api/merge", (route) => {
@@ -263,7 +300,7 @@ test("AI mode sends shrunk images, says where they go, and shows the result with
     body: {
       image: readFileSync(image("c2")).toString("base64"), model: "@cf/x/fake-model", isMock: false, seed: 42, cost: null,
       parameters: {}, plan: null, prompt: "the prompt",
-      config: { workflow: { version: "baseline-v0", evaluator: null }, promptVersion: "baseline-v0", prompts: {}, rubric: null },
+      config: { workflow: { version: "baseline-v1", evaluator: null }, promptVersion: "baseline-v1", prompts: {}, rubric: null },
     },
   });
   await openDemoMerge(page);
@@ -287,7 +324,7 @@ test("generating waits until the server says whether AI is on, even if the first
   await page.route("**/api/status", async (route) => {
     if (++checks === 1) return route.fulfill({ status: 503, json: { code: "server", message: "Try later." } });
     await answered;
-    return route.fulfill({ json: { mock: { workflow: "mock-v0", inputMaxSide: 496, model: "mock" }, live: { workflow: "baseline-v0", inputMaxSide: 496, model: "@cf/x/fake-model" } } });
+    return route.fulfill({ json: { mock: { workflow: "mock-v0", inputMaxSide: 496, model: "mock" }, live: { workflow: "baseline-v1", inputMaxSide: 496, model: "@cf/x/fake-model" } } });
   });
   await page.reload();
   await openDemoMerge(page);

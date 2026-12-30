@@ -32,7 +32,7 @@ test("generate, revise and approve create a two-parent commit", async () => {
   expect(first).toMatchObject({ isMock: true, seed: 2 ** 31 - 1, cost: 0.0125, durationMs: 20, parameters: { size: 1 }, evaluation: { isMock: true } });
   expect((await state()).commits, "attempts must not appear in the graph").toEqual(demo.commits);
 
-  const { attemptId, job } = await begin({ mode: "revise", sourceAttemptId: first.id, feedback: "형태를 A처럼" });
+  const { attemptId, job } = await begin({ mode: "revise", sourceAttemptId: first.id, feedback: "형태를 A처럼", continueFrom: true });
   expect(job).toMatchObject({ feedback: ["형태를 A처럼"], sequence: 1, userIntent: "A의 형태 + B의 재질", inputAssetIds: [s.base.assetId, s.incoming.assetId, first.assetId] });
   s = await merges.record(ME, s.id, attemptId, result(await put("second")), "succeeded");
   const second = s.attempts[1]!;
@@ -164,6 +164,26 @@ test("an abandoned attempt fails, unless its image had already arrived", async (
   await merges.record(ME, s.id, second.attemptId, result(await put("done")));
   await merges.recover(ME, s.id, second.attemptId);
   expect(await merges.detail(ME, s.id), "a finished image is not lost").toMatchObject({ status: "review", attempts: [{}, { status: "succeeded" }] });
+});
+
+test("revising starts from the originals with all feedback so far, unless it continues from a result", async () => {
+  const { merges, generate, begin } = await start();
+  let s = await generate({ mode: "initial" });
+  s = await generate({ mode: "revise", sourceAttemptId: s.attempts[0]!.id, feedback: "one", base: "A" });
+  await merges.check(ME, s.id, s.attempts[1]!.id, "shape_kept", "pass");
+  s = await generate({ mode: "revise", sourceAttemptId: s.attempts[1]!.id, feedback: "two", base: "B" });
+  const third = s.attempts[2]!;
+  expect(third).toMatchObject({ parentAttemptId: null, inputAssetIds: [s.incoming.assetId, s.base.assetId], parameters: { base: "B", size: 1 } });
+  expect(third.usedFeedbackIds).toEqual([s.attempts[0]!.feedback[0]!.id, s.attempts[1]!.feedback.find((f) => f.text === "two")!.id]);
+
+  s = await generate({ mode: "regenerate", sourceAttemptId: third.id, base: "A" });
+  expect(s.attempts[3], "the recorded base is repeated").toMatchObject({ inputAssetIds: third.inputAssetIds, usedFeedbackIds: third.usedFeedbackIds, parameters: { base: "B" } });
+  s = await generate({ mode: "revise", sourceAttemptId: third.id, base: "mix" });
+  expect(s.attempts[4], "no new text is needed when there is earlier feedback").toMatchObject({ usedFeedbackIds: third.usedFeedbackIds, parameters: { base: "mix" } });
+
+  for (let i = 0; i < 3; i++) s = await generate({ mode: "revise", sourceAttemptId: s.attempts[0]!.id, feedback: String(i).repeat(3000) });
+  const { job } = await begin({ mode: "revise", sourceAttemptId: s.attempts[0]!.id, feedback: "last" });
+  expect(job.feedback.map((f) => f.slice(0, 4)), "too much text: the oldest is left out").toEqual(["1111", "2222", "last"]);
 });
 
 test("regenerate repeats the recorded conditions", async () => {
