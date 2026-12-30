@@ -10,7 +10,7 @@
 
 이 문서는 프로젝트의 배경, 실행, 배포, 구조를 설명한다.
 
-이미지와 이력은 지금은 **그 브라우저 안에만** 저장된다. 나중에 로그인과 서버 저장을 추가할 계획이다.
+이미지와 이력은 지금은 **그 브라우저 안에만** 저장된다. 서버 저장을 설계하고 있다.
 
 ## 현재 상태
 
@@ -116,7 +116,7 @@ npm run build; npm run e2e        # 실제 브라우저. Microsoft Edge 필요
 ## 문서
 
 - 사용법: [USER_GUIDE](docs/USER_GUIDE.md)
-- 구조와 데이터: [ARCHITECTURE](docs/ARCHITECTURE.md), [DATA_MODEL](docs/DATA_MODEL.md)
+- 구조와 데이터: [ARCHITECTURE](docs/ARCHITECTURE.md), [DATA_MODEL](docs/DATA_MODEL.md), [STORAGE_DESIGN](docs/STORAGE_DESIGN.md)(제안)
 - 실험: [EXPERIMENTS](docs/EXPERIMENTS.md), [POC_PLAN](docs/POC_PLAN.md)
 - 소유자가 설계하는 문서: [PROBLEM_DEFINITION](docs/PROBLEM_DEFINITION.md), [WORKFLOW_DESIGN](docs/WORKFLOW_DESIGN.md), [EVALUATION_DESIGN](docs/EVALUATION_DESIGN.md), [FEEDBACK_LOOP](docs/FEEDBACK_LOOP.md), [DECISION_LOG](docs/DECISION_LOG.md)
 - 제품: [PRODUCT](docs/PRODUCT.md), [REQUIREMENTS](docs/REQUIREMENTS.md), [UX_SPEC](docs/UX_SPEC.md), [ROADMAP](docs/ROADMAP.md)

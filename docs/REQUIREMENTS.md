@@ -28,8 +28,8 @@
 | F13 | 호출 횟수와 비용 제한 | 하루 제한 구현(근사치). 무료 플랜이 비용 상한 |
 | F32 | 실제 A + B + 요청문 호출 | Milestone 2. 연결은 확인, Baseline 실험은 아직 |
 | F35 | 이미지를 포함한 프로젝트 백업과 복원 | 제안. 브라우저 저장소가 지워질 때를 대비 |
-| F36 | 로그인 | 이후 계획(DL-012). 시점 미정 |
-| F37 | 이미지와 이력의 서버 저장 | 이후 계획(DL-012). 시점 미정 |
+| F36 | 로그인 | 만들지 않는다(DL-017) |
+| F37 | 이미지와 이력의 서버 저장 | 설계 중([STORAGE_DESIGN](STORAGE_DESIGN.md)) |
 | F33 | 의도 분석과 Merge Plan | Milestone 3, 소유자 설계 후 |
 | F21 | 의미적 Diff | Milestone 3. 평가와 함께 검토 |
 | F30 | Creative Conflict | Milestone 3 |
@@ -64,4 +64,4 @@ Workflow와 평가에 관한 결정(O 번호)은 [DECISION_LOG](DECISION_LOG.md)
 | Q3 | 예산과 제공자 | Milestone 2 시작 | $0. Cloudflare Free 플랜(DL-011) |
 | Q4 | 저장소 위치 | 언제든 | 데이터는 브라우저에 있어 무관하다. 코드는 `C:\dev` 같은 곳으로 옮기면 `node_modules` 동기화를 피할 수 있다 |
 | Q8 | 저장소 공개 여부와 라이선스 | 공개하기 전 | — |
-| Q9 | 로그인과 서버 저장의 시점과 방식(서비스, 기존 브라우저 데이터 이전, 로그인 없는 사용 유지 여부) | 미정 | — |
+| Q9 | 서버 저장의 방식 | 지금 | [STORAGE_DESIGN](STORAGE_DESIGN.md) 9장. 로그인은 만들지 않는다(DL-017) |
