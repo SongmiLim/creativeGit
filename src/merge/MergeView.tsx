@@ -41,6 +41,7 @@ export function MergeView(props: Props) {
   return <Workspace {...props} session={session} setSession={setSession} />;
 }
 
+const MODE_LABEL = { initial: "generate", regenerate: "regenerate", revise: "feedback", import: "import" };
 const STATUS_TAG = { draft: "", running: "warn", review: "warn", error: "red", approved: "green", cancelled: "" };
 
 function Workspace({ session, setSession, repo, status, onBack, say, onError }: Props & { session: Session; setSession: (s: Session) => void }) {
@@ -114,7 +115,9 @@ function Workspace({ session, setSession, repo, status, onBack, say, onError }: 
       if (request.mode !== "regenerate") await intent.flush();
       return api.generate(session.id, { ...request, engine: use });
     }, true);
-  const regenerate = (source: Attempt) => start({ mode: "regenerate", sourceAttemptId: source.id });
+  const repeat = (source: Attempt) => start({ mode: "regenerate", sourceAttemptId: source.id });
+  // Repeating uses the recorded request, so an edited one has to start over from A and B.
+  const requestChanged = (a: Attempt) => intent.value.trim() !== "" && intent.value.trim() !== a.userIntent.trim();
   const importFile = (file: File | undefined) => {
     if (!file) return;
     const problem = fileProblem(file);
@@ -238,7 +241,7 @@ function Workspace({ session, setSession, repo, status, onBack, say, onError }: 
               <div>
                 <b>{view.status === "failed" ? "Generation failed" : "Cancelled"}</b>
                 <p>{view.error ?? "This attempt was stopped."}</p>
-                {!readOnly && <button disabled={busy || !engine} onClick={() => regenerate(view)}>↻ Try again</button>}
+                {!readOnly && <button disabled={busy || !engine} onClick={() => repeat(view)}>↻ Try again</button>}
                 {!readOnly && view.status === "failed" && engine === "live" && isDemoPair && (
                   <div className="demo-offer" lang="ko">
                     <button disabled={busy} onClick={() => start({ mode: "regenerate", sourceAttemptId: view.id }, "mock")}>데모 이미지로 체험하기</button>
@@ -268,7 +271,7 @@ function Workspace({ session, setSession, repo, status, onBack, say, onError }: 
             {session.attempts.map((a) => (
               <button key={a.id} className="attempt" aria-pressed={a.id === viewId} disabled={pending} onClick={() => select(a.id)}>
                 {a.assetId && a.status === "succeeded" ? <Thumb assetId={a.assetId} alt="" /> : <span className="attempt-status">{a.status}</span>}
-                <b>{a.number} · {a.mode}</b>
+                <b>{a.number} · {MODE_LABEL[a.mode]}</b>
               </button>
             ))}
           </div>
@@ -288,8 +291,11 @@ function Workspace({ session, setSession, repo, status, onBack, say, onError }: 
             onError={onError}
             saveNote={(note) => api.saveNote(session.id, view.id, note)}
             onJudge={(criterionId, judgment) => act(() => api.judge(session.id, view.id, criterionId, judgment))}
-            onRevise={(feedback, feedbackType) => start({ mode: "revise", sourceAttemptId: view.id, feedback, feedbackType })}
-            onRegenerate={() => regenerate(view)}
+            requestChanged={requestChanged(view)}
+            onRegenerate={(feedback, feedbackType) =>
+              feedback ? start({ mode: "revise", sourceAttemptId: view.id, feedback, feedbackType })
+                : requestChanged(view) ? start({ mode: "initial" })
+                  : repeat(view)}
             onApprove={() => setModal("approve")}
           />
         ) : (
