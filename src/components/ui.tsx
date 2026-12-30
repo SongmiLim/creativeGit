@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState, type ImgHTMLAttributes, type ReactNode } from "react";
-import { assetUrl } from "../api";
+import { createContext, useContext, useEffect, useRef, type ImgHTMLAttributes, type ReactNode } from "react";
+
+/** Address of the open project's images. */
+export const ImageBase = createContext("");
 
 export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -27,18 +29,9 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
   );
 }
 
-/** An image from this browser's storage. */
+/** An image of the open project. */
 export function AssetImage({ assetId, thumb = false, ...rest }: { assetId: string; thumb?: boolean } & ImgHTMLAttributes<HTMLImageElement>) {
-  const [src, setSrc] = useState<string>();
-  useEffect(() => {
-    let current = true;
-    setSrc(undefined);
-    assetUrl(assetId, thumb).then((url) => current && setSrc(url), () => {});
-    return () => {
-      current = false;
-    };
-  }, [assetId, thumb]);
-  return <img {...rest} src={src} />;
+  return <img {...rest} src={`${useContext(ImageBase)}/${assetId}${thumb ? "-thumb" : ""}`} />;
 }
 
 export function Thumb({ assetId, alt, className }: { assetId: string; alt: string; className?: string }) {

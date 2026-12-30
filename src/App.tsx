@@ -1,36 +1,41 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api } from "./api";
 import { CommitGraph } from "./components/CommitGraph";
 import { ContextMenu, type MenuItem } from "./components/ContextMenu";
-import { BranchDialog, ConfirmDialog, ImportDialog, ProjectDialog } from "./components/dialogs";
+import { BranchDialog, ConfirmDialog, ImportDialog, MoveDialog, ProjectDialog } from "./components/dialogs";
+import { Home } from "./components/Home";
 import { checkoutTargets, Inspector, type CommitActions } from "./components/Inspector";
 import { Sidebar } from "./components/Sidebar";
+import { ImageBase } from "./components/ui";
 import { MergeView } from "./merge/MergeView";
-import type { AppStatus, Project, RepoState } from "./types";
-import { branchesAt, short } from "./util";
+import type { LocalSummary } from "./store/local";
+import type { AppStatus, Project, ProjectList, RepoState } from "./types";
+import { branchesAt, menuPoint, short } from "./util";
 
 // The address holds the current screen, so refresh and the Back button work.
+//   #/                       all projects
 //   #/<projectId>            repository
 //   #/<projectId>/<session>  merge workspace
 const readRoute = () => {
   const [, projectId, sessionId] = location.hash.split("/");
   return { projectId: projectId || null, sessionId: sessionId || null };
 };
-const go = (projectId: string, sessionId?: string) => {
+const go = (projectId = "", sessionId?: string) => {
   location.hash = `/${projectId}${sessionId ? `/${sessionId}` : ""}`;
 };
 
-type Modal = { kind: "branch"; commitId: string } | { kind: "import" | "project" | "reset" };
+type Modal = { kind: "branch"; commitId: string } | { kind: "import" | "project" | "move" } | { kind: "rename" | "delete"; project: Project };
 type Toast = { text: string; isError: boolean };
 
 export function App() {
   const [route, setRoute] = useState(readRoute);
   const [status, setStatus] = useState<AppStatus | null>(null);
-  const [projects, setProjects] = useState<Project[]>([]);
+  const [list, setList] = useState<ProjectList | null>(null);
+  const [local, setLocal] = useState<LocalSummary[]>([]); // work an earlier version kept in this browser
   const [repo, setRepo] = useState<RepoState | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [modal, setModal] = useState<Modal | null>(null);
-  const [menu, setMenu] = useState<{ target: { commitId: string } | { branch: string }; x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<{ target: { commitId: string } | { branch: string } | { project: Project }; x: number; y: number } | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const [loadError, setLoadError] = useState("");
 
@@ -83,39 +88,134 @@ export function App() {
   useEffect(() => {
     let current = true;
     (async () => {
-      const list = await api.projects();
+      setLoadError("");
+      const [projects, state] = await Promise.all([api.projects(), route.projectId ? api.project(route.projectId) : null]);
       if (!current) return;
-      setProjects(list);
-      const id = list.find((p) => p.id === route.projectId)?.id ?? list[0]?.id;
-      if (!id) return;
-      if (id !== route.projectId) return go(id);
-      const state = await api.project(id);
-      if (current) {
-        show(state);
-        setLoadError("");
-      }
+      setList(projects);
+      if (state) show(state);
     })().catch((error) => current && setLoadError((error as Error).message));
     return () => {
       current = false;
     };
   }, [route, show]);
 
-  if (!repo || repo.project.id !== route.projectId) {
-    return (
-      <div className="empty full">
-        {loadError ? (
-          <div role="alert"><b>{loadError}</b><p><button onClick={() => setRoute(readRoute())}>Try again</button></p></div>
-        ) : "Loading…"}
-      </div>
-    );
-  }
+  // Projects that exist only in this browser. They can be moved from the first screen.
+  useEffect(() => {
+    if (!list || route.projectId) return;
+    const known = new Set(list.projects.map((p) => p.id));
+    api.localProjects().then((found) => setLocal(found.filter((p) => !known.has(p.id))), () => {});
+  }, [list, route.projectId]);
 
-  const projectId = repo.project.id;
   const open = (state: RepoState) => {
     show(state, state.head.commitId);
     go(state.project.id);
     setModal(null);
   };
+  const fork = (project: Project) => {
+    say(`Copying ${project.name}…`);
+    return api.fork(project.id).then((state) => {
+      open(state);
+      say("Forked. This copy is yours to change.");
+    }, fail);
+  };
+  const refresh = () => setRoute(readRoute());
+  const projectMenu = (p: Project): MenuItem[] => [
+    { label: "⑂ Fork", onSelect: () => fork(p) },
+    ...(p.mine ? [{ label: "✎ Rename", onSelect: () => setModal({ kind: "rename", project: p }) }] : []),
+    ...(list?.isOwner && !p.mine
+      ? [{ label: p.hidden ? "Show to everyone" : "Hide from everyone", onSelect: () => api.setHidden(p.id, !p.hidden).then(refresh, fail) }]
+      : []),
+    ...(p.mine || list?.isOwner ? [{ label: "✕ Delete project", onSelect: () => setModal({ kind: "delete", project: p }) }] : []),
+  ];
+  const projectDialogs = (
+    <>
+      {menu && "project" in menu.target && <ContextMenu x={menu.x} y={menu.y} onClose={closeMenu} items={projectMenu(menu.target.project)} />}
+      {modal?.kind === "project" && (
+        <ProjectDialog onClose={() => setModal(null)} onSave={async (name) => open(await api.createProject(name))} />
+      )}
+      {modal?.kind === "rename" && (
+        <ProjectDialog
+          current={modal.project.name}
+          onClose={() => setModal(null)}
+          onSave={async (name) => {
+            await api.renameProject(modal.project.id, name);
+            setModal(null);
+            refresh();
+          }}
+        />
+      )}
+      {modal?.kind === "delete" && (
+        <ConfirmDialog
+          title={`Delete ${modal.project.name}?`}
+          text="Its images, branches and merge history are deleted for good. This cannot be undone."
+          label="Delete project"
+          onClose={() => setModal(null)}
+          onConfirm={async () => {
+            await api.deleteProject(modal.project.id);
+            setModal(null);
+            say(`Deleted ${modal.project.name}`);
+            if (route.projectId) go();
+            else refresh();
+          }}
+        />
+      )}
+      {modal?.kind === "move" && (
+        <MoveDialog
+          projects={local}
+          onClose={() => setModal(null)}
+          onMoved={(id) => {
+            setModal(null);
+            go(id);
+            say("Moved to the server");
+          }}
+        />
+      )}
+      {toast && <div className={`toast ${toast.isError ? "error" : ""}`} role={toast.isError ? "alert" : "status"}>{toast.text}</div>}
+    </>
+  );
+  const brand = <button className="brand" onClick={() => go()} aria-label="All projects"><span className="brand-mark" aria-hidden="true">⑂</span>creative<span className="mint">.git</span></button>;
+  const footer = (left: ReactNode) => (
+    <footer className="statusbar">
+      <span>{left}</span>
+      <span className="spacer" />
+      {status && <span>{status.live ? `AI available · ${status.live.model.split("/").pop()}` : "Demo mode · no AI calls"}</span>}
+    </footer>
+  );
+
+  const shown = route.projectId ? repo?.project.id === route.projectId : list !== null;
+  if (loadError || !shown) {
+    return (
+      <div className="empty full">
+        {loadError ? (
+          <div role="alert">
+            <b>{loadError}</b>
+            <p className="row"><button onClick={refresh}>Try again</button>{route.projectId && <button onClick={() => go()}>All projects</button>}</p>
+          </div>
+        ) : "Loading…"}
+      </div>
+    );
+  }
+  if (!route.projectId || !repo) {
+    return (
+      <div className="app">
+        <header className="topbar">{brand}</header>
+        <Home
+          list={list!}
+          localCount={local.length}
+          onOpen={go}
+          onNew={() => setModal({ kind: "project" })}
+          onMove={() => setModal({ kind: "move" })}
+          onMenu={(project, x, y) => setMenu({ target: { project }, x, y })}
+        />
+        {footer(`${list!.projects.length} projects`)}
+        {projectDialogs}
+      </div>
+    );
+  }
+
+  const projectId = repo.project.id;
+  const canEdit = repo.project.mine;
+  const projects: Project[] = list?.projects ?? [];
   const actions: CommitActions = {
     checkout: async (target) => {
       try {
@@ -149,13 +249,14 @@ export function App() {
       }, fail),
     };
   };
-  const commitMenu = (commitId: string): MenuItem[] => [
+  const commitMenu = (commitId: string): MenuItem[] => !canEdit ? [{ label: "⑂ Fork this project to edit", onSelect: () => fork(repo.project) }] : [
     { label: "⑂ Merge into HEAD", disabled: commitId === repo.head.commitId, onSelect: () => actions.merge(commitId) },
     ...checkoutTargets(repo, commitId).map(({ label, target }) => ({ label: `↪ ${label}`, onSelect: () => actions.checkout(target) })),
     { label: "＋ Create branch here", onSelect: () => actions.branch(commitId) },
     ...branchesAt(repo, commitId).map(archiveItem),
   ];
   const branchMenu = (name: string): MenuItem[] => {
+    if (!canEdit) return commitMenu("");
     const tip = repo.branches.find((b) => b.name === name)?.commitId;
     return [
       { label: `↪ Checkout ${name}`, disabled: name === repo.head.branch, onSelect: () => actions.checkout({ branch: name }) },
@@ -165,9 +266,10 @@ export function App() {
   };
 
   return (
+    <ImageBase value={repo.imageBase}>
     <div className="app">
       <header className="topbar">
-        <div className="brand"><span className="brand-mark" aria-hidden="true">⑂</span>creative<span className="mint">.git</span></div>
+        {brand}
         <select
           className="project-select"
           aria-label="Project"
@@ -179,12 +281,17 @@ export function App() {
           ))}
           <option value="new">＋ New project…</option>
         </select>
+        <button className="small ghost" aria-label="Project actions" onClick={(event) => {
+          const { x, y } = menuPoint(event);
+          setMenu({ target: { project: repo.project }, x, y });
+        }}>⋯</button>
         <span className={`tag ${repo.head.branch ? "green" : "warn"}`}>
           {repo.head.branch ?? `detached @ ${short(repo.head.commitId!)}`}
         </span>
         <span className="spacer" />
-        {repo.project.isDemo && !route.sessionId && <button className="small ghost" onClick={() => setModal({ kind: "reset" })}>Reset demo</button>}
-        {!route.sessionId && <button className="primary" onClick={actions.importImage}>＋ Import image</button>}
+        {!canEdit && <span className="tag">View only</span>}
+        {!canEdit && <button className="primary" onClick={() => fork(repo.project)}>⑂ Fork to edit</button>}
+        {canEdit && !route.sessionId && <button className="primary" onClick={actions.importImage}>＋ Import image</button>}
       </header>
 
       {route.sessionId ? (
@@ -204,7 +311,7 @@ export function App() {
         <main className="workspace">
           <Sidebar
             repo={repo}
-            onCheckout={(branch) => actions.checkout({ branch })}
+            onCheckout={(branch) => (canEdit ? actions.checkout({ branch }) : setSelectedId(repo.branches.find((b) => b.name === branch)!.commitId))}
             onNewBranch={() => setModal({ kind: "branch", commitId: repo.head.commitId! })}
             onMenu={(branch, x, y) => setMenu({ target: { branch }, x, y })}
             onRestore={(name) => api.restoreBranch(projectId, name).then((state) => {
@@ -224,13 +331,9 @@ export function App() {
         </main>
       )}
 
-      <footer className="statusbar">
-        <span>{repo.commits.length} commits · {repo.branches.length} branches</span>
-        <span className="spacer" />
-        {status && <span>{status.live ? `AI available · ${status.live.model.split("/").pop()}` : "Demo mode · no AI calls"}</span>}
-      </footer>
+      {footer(`${repo.commits.length} commits · ${repo.branches.length} branches`)}
 
-      {menu && (
+      {menu && !("project" in menu.target) && (
         <ContextMenu
           x={menu.x}
           y={menu.y}
@@ -262,19 +365,8 @@ export function App() {
           }}
         />
       )}
-      {modal?.kind === "project" && (
-        <ProjectDialog onClose={() => setModal(null)} onCreate={async (name) => open(await api.createProject(name))} />
-      )}
-      {modal?.kind === "reset" && (
-        <ConfirmDialog
-          title="Reset demo?"
-          text="The demo starts over from its original commits. Your other projects are not affected."
-          label="Reset demo"
-          onClose={() => setModal(null)}
-          onConfirm={async () => open(await api.resetDemo())}
-        />
-      )}
-      {toast && <div className={`toast ${toast.isError ? "error" : ""}`} role={toast.isError ? "alert" : "status"}>{toast.text}</div>}
+      {projectDialogs}
     </div>
+    </ImageBase>
   );
 }

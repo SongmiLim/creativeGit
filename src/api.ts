@@ -1,83 +1,72 @@
-// The one object the screens use. Data lives in this browser; only generate() reaches the server.
-import { decodeInBrowser, loadAsset } from "./store/assets";
-import { Database } from "./store/db";
-import { loadDemoImage, seedDemo } from "./store/demo";
+// The one object the screens use. Projects live on the server; generate() runs the AI steps from this tab.
+import type { Judgment, ProjectList, RepoState, Session } from "./types";
+import { decodeInBrowser, prepareAsset } from "./store/assets";
+import { authorName, call, uploadAsset } from "./store/client";
 import { engineClient } from "./store/engineClient";
-import { Merges } from "./store/merges";
-import { Repository } from "./store/repository";
+import { generate, type GenerateRequest, recover } from "./store/generate";
+import { localProjects, moveToServer } from "./store/local";
 import { sessionMarkdown } from "./store/runlog";
 
-async function open() {
-  const db = await Database.open();
-  const repo = new Repository(db, decodeInBrowser);
-  if (!(await repo.projects()).length) await seedDemo(db, decodeInBrowser, loadDemoImage, true);
-  void navigator.storage?.persist?.(); // asks the browser not to clear this data when space runs low
-  return { db, repo, merges: new Merges(db, decodeInBrowser, engineClient) };
+export type { GenerateRequest };
+export type CommitTarget = { message: string; author: string; branch: string; expectedTip: string | null; createBranch: boolean };
+
+/** Where each open project keeps its images. Filled whenever a project is loaded. */
+const imageBases = new Map<string, string>();
+async function repo(state: Promise<RepoState>): Promise<RepoState> {
+  const value = await state;
+  imageBases.set(value.project.id, value.imageBase);
+  return value;
 }
-
-let opened: ReturnType<typeof open> | undefined;
-const store = () => {
-  opened ??= open().catch((error) => {
-    opened = undefined; // let "Try again" really try again
-    throw error;
-  });
-  return opened;
-};
-
-type Tail<T> = T extends (...args: infer A) => infer R ? { args: A; result: R } : never;
-const viaRepo = <K extends keyof Repository>(name: K) =>
-  async (...args: Tail<Repository[K]>["args"]): Promise<Awaited<Tail<Repository[K]>["result"]>> =>
-    ((await store()).repo[name] as any)(...args);
-const viaMerges = <K extends keyof Merges>(name: K) =>
-  async (...args: Tail<Merges[K]>["args"]): Promise<Awaited<Tail<Merges[K]>["result"]>> =>
-    ((await store()).merges[name] as any)(...args);
+async function readImage(projectId: string, assetId: string): Promise<Blob> {
+  // "reload": the copy cached for an <img> may lack the headers that let a script read it.
+  const response = await fetch(`${imageBases.get(projectId)}/${assetId}`, { cache: "reload" }).catch(() => null);
+  if (!response?.ok) throw new Error("이미지를 불러오지 못했습니다. 다시 시도해 주세요.");
+  return response.blob();
+}
+const upload = async (projectId: string, file: Blob) => uploadAsset(projectId, await prepareAsset(file, decodeInBrowser));
 
 export const api = {
   status: engineClient.status,
-  async projects() {
-    const { repo, merges } = await store();
-    await merges.recover();
-    return repo.projects();
+  async projects(): Promise<ProjectList> {
+    await recover();
+    return call("projects");
   },
-  async resetDemo() {
-    const { db, repo } = await store();
-    return repo.state((await seedDemo(db, decodeInBrowser, loadDemoImage))!);
-  },
-  createProject: viaRepo("createProject"),
-  project: viaRepo("state"),
-  checkout: viaRepo("checkout"),
-  createBranch: viaRepo("createBranch"),
-  archiveBranch: viaRepo("archiveBranch"),
-  restoreBranch: viaRepo("restoreBranch"),
-  commitImage: viaRepo("commitImage"),
+  createProject: (name: string) => repo(call("createProject", { name })),
+  renameProject: (projectId: string, name: string) => repo(call("renameProject", { projectId, name })),
+  deleteProject: (projectId: string): Promise<void> => call("deleteProject", { projectId }),
+  setHidden: (projectId: string, hidden: boolean) => repo(call("setHidden", { projectId, hidden })),
+  fork: (projectId: string) => repo(call("fork", { projectId })),
+  localProjects,
+  moveToServer: (id: string, author: string, onProgress: (done: number, total: number) => void) => moveToServer(id, author, decodeInBrowser, onProgress),
 
-  startSession: viaMerges("start"),
-  session: viaMerges("detail"),
-  updateSession: viaMerges("update"),
-  abandon: viaMerges("abandon"),
-  generate: viaMerges("generate"),
-  importCandidate: viaMerges("importCandidate"),
-  saveNote: viaMerges("saveNote"),
-  cancelAttempt: viaMerges("cancelAttempt"),
-  judge: viaMerges("judge"),
-  approve: viaMerges("approve"),
+  project: (projectId: string, everything = false) => repo(call("project", { projectId, everything })),
+  checkout: (projectId: string, target: { branch: string } | { commitId: string }) => repo(call("checkout", { projectId, ...target })),
+  createBranch: (projectId: string, name: string, commitId: string, checkout: boolean) => repo(call("createBranch", { projectId, name, commitId, checkout })),
+  archiveBranch: (projectId: string, name: string) => repo(call("archiveBranch", { projectId, name })),
+  restoreBranch: (projectId: string, name: string) => repo(call("restoreBranch", { projectId, name })),
+  async commitImage(projectId: string, file: Blob, target: CommitTarget): Promise<{ commitId: string; state: RepoState }> {
+    const assetId = await upload(projectId, file);
+    const result = await call("commitImage", { projectId, assetId, ...target });
+    authorName.set(target.author);
+    return result;
+  },
+
+  startSession: (projectId: string, incomingCommitId: string): Promise<Session> => call("startSession", { projectId, incomingCommitId }),
+  session: (sessionId: string): Promise<Session> => call("session", { sessionId }),
+  updateSession: (sessionId: string, patch: { userIntent?: string; selectedAttemptId?: string }): Promise<Session> => call("updateSession", { sessionId, ...patch }),
+  abandon: (sessionId: string): Promise<Session> => call("abandon", { sessionId }),
+  generate: (sessionId: string, request: GenerateRequest) => generate(sessionId, request, engineClient, decodeInBrowser, readImage),
+  importCandidate: async (session: Pick<Session, "id" | "projectId">, file: Blob): Promise<Session> =>
+    call("importCandidate", { sessionId: session.id, assetId: await upload(session.projectId, file) }),
+  saveNote: (sessionId: string, attemptId: string, note: string): Promise<Session> => call("saveNote", { sessionId, attemptId, note }),
+  cancelAttempt: (sessionId: string, attemptId: string): Promise<Session> => call("cancelAttempt", { sessionId, attemptId }),
+  judge: (sessionId: string, attemptId: string, criterionId: string, judgment: Judgment | null): Promise<Session> => call("judge", { sessionId, attemptId, criterionId, judgment }),
+  async approve(sessionId: string, attemptId: string, message: string, author: string, newBranch: string | null): Promise<Session> {
+    const session = await call("approve", { sessionId, attemptId, message, author, newBranch });
+    authorName.set(author);
+    return session;
+  },
 };
-
-const urls = new Map<string, Promise<string>>();
-/** An address for an <img>. Assets never change, so each is created once. */
-export function assetUrl(id: string, thumb = false): Promise<string> {
-  const key = `${id}${thumb ? ":thumb" : ""}`;
-  let url = urls.get(key);
-  if (!url) {
-    url = store().then(async ({ db }) => {
-      const asset = await loadAsset(db, id);
-      return URL.createObjectURL(thumb ? asset.thumb : asset.blob);
-    });
-    url.catch(() => urls.delete(key));
-    urls.set(key, url);
-  }
-  return url;
-}
 
 function download(name: string, text: string, type: string) {
   const link = document.createElement("a");

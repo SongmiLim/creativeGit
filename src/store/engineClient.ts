@@ -1,7 +1,7 @@
-// Talks to the AI steps on the server. The only place that sends images out of this browser.
+// Talks to the AI steps on the server.
 import type { MergeConfig } from "../../server/config";
 import type { AppStatus, Attempt, Evaluation, Mode } from "../types";
-import { AppError } from "./db";
+import { request } from "./client";
 
 export type ImageInput = { role: "A" | "B" | "candidate"; assetId: string; png: Blob };
 export type MergeInput = { mode: Mode; intent: string; feedback: string[]; sequence: number; images: ImageInput[] };
@@ -18,19 +18,7 @@ export interface EngineClient {
   evaluate(input: MergeInput & { plan: Attempt["plan"] }): Promise<Evaluation>;
 }
 
-async function call(path: string, body?: FormData): Promise<any> {
-  let response: Response;
-  try {
-    response = await fetch(`/api/${path}`, body && { method: "POST", body });
-  } catch {
-    throw new AppError("offline", "서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.");
-  }
-  const data = await response.json().catch(() => null);
-  if (!response.ok || !data) {
-    throw new AppError(data?.code ?? "server", data?.message ?? `서버가 작업을 끝내지 못했습니다(${response.status}). 잠시 후 다시 시도해 주세요.`);
-  }
-  return data;
-}
+const send = (path: string, body: FormData) => request(`/api/${path}`, { method: "POST", body });
 
 function form({ images, ...fields }: MergeInput & { plan?: unknown }): FormData {
   const body = new FormData();
@@ -40,10 +28,10 @@ function form({ images, ...fields }: MergeInput & { plan?: unknown }): FormData 
 }
 
 export const engineClient: EngineClient = {
-  status: () => call("status"),
+  status: () => request("/api/status"),
   async merge(input) {
-    const { image, ...rest } = await call("merge", form(input));
+    const { image, ...rest } = await send("merge", form(input));
     return { ...rest, image: new Blob([Uint8Array.from(atob(image), (c) => c.charCodeAt(0))]) };
   },
-  evaluate: (input) => call("evaluate", form(input)),
+  evaluate: (input) => send("evaluate", form(input)),
 };

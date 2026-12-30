@@ -17,7 +17,8 @@ export default defineConfig({
   webServer: {
     command: `npx vite preview --port ${port} --strictPort`,
     url: `http://127.0.0.1:${port}/api/status`,
-    env: { CLOUDFLARE_ACCOUNT_ID: "", CLOUDFLARE_API_TOKEN: "" }, // never calls real AI, whatever .env says
+    // Never calls real AI and never keeps data, whatever .env says. The owner key is only for this server.
+    env: { CLOUDFLARE_ACCOUNT_ID: "", CLOUDFLARE_API_TOKEN: "", CREATIVE_GIT_LOCAL_STORE: "memory", OWNER_KEY: "e2e-owner-key-".padEnd(43, "0") },
     reuseExistingServer: false,
   },
 });

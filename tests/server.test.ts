@@ -8,7 +8,7 @@ import { DEMO_PAIR } from "../server/demoPair";
 import type { Adapters, MergeRequest } from "../server/engine";
 import { createHandlers } from "../server/handlers";
 import { MemoryLimiter } from "../server/limits";
-import { pngBytes } from "./helpers";
+import { pngBytes } from "./store/helpers";
 
 afterEach(() => vi.restoreAllMocks());
 const KEYS = { CLOUDFLARE_ACCOUNT_ID: "acct", CLOUDFLARE_API_TOKEN: "secret-token" };
@@ -45,7 +45,7 @@ function fakeServer(workflow: object = {}, env: Record<string, string> = {}, err
 }
 
 test("mock data matches the demo images", () => {
-  const hash = (name: string) => createHash("sha256").update(readFileSync(`public/demo/${name}.jpg`)).digest("hex");
+  const hash = (name: string) => createHash("sha256").update(readFileSync(`samples/loop/${name}.jpg`)).digest("hex");
   expect(DEMO_PAIR).toEqual([hash("a"), hash("b")]);
 });
 

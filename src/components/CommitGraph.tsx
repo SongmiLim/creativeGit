@@ -60,8 +60,8 @@ export function CommitGraph({ repo, selectedId, onSelect, onMenu, onImport }: Pr
           <div className="empty">
             <div>
               <b>No commits yet</b>
-              <p>Import an image to create the first commit.</p>
-              <button className="primary" onClick={onImport}>＋ Import image</button>
+              {repo.project.mine && <p>Import an image to create the first commit.</p>}
+              {repo.project.mine && <button className="primary" onClick={onImport}>＋ Import image</button>}
             </div>
           </div>
         )}
@@ -124,7 +124,7 @@ export function CommitGraph({ repo, selectedId, onSelect, onMenu, onImport }: Pr
       <div className="legend">
         <span><i className="swatch head" /> HEAD</span>
         <span><i className="swatch selected" /> Selected</span>
-        <span>Right-click a commit for actions</span>
+        {repo.project.mine && <span>Right-click a commit for actions</span>}
       </div>
     </section>
   );

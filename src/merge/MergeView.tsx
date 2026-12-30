@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DEMO_PAIR } from "../../server/demoPair";
-import { api, exportSession } from "../api";
+import { api, exportSession, type GenerateRequest } from "../api";
 import { ConfirmDialog } from "../components/dialogs";
 import { AssetImage, Lightbox, Thumb } from "../components/ui";
-import type { GenerateRequest } from "../store/merges";
 import type { AppStatus, Attempt, Mode, RepoState, Session } from "../types";
 import { fileProblem, formatDate, IMAGE_TYPES, short } from "../util";
 import { ApproveDialog } from "./ApproveDialog";
@@ -56,7 +55,8 @@ function Workspace({ session, setSession, repo, status, onBack, say, onError }: 
   const isDemoPair = session.base.assetId === DEMO_PAIR[0] && session.incoming.assetId === DEMO_PAIR[1];
   const fileInput = useRef<HTMLInputElement>(null);
 
-  const readOnly = session.status === "approved" || session.status === "cancelled";
+  const canEdit = repo.project.mine;
+  const readOnly = !canEdit || session.status === "approved" || session.status === "cancelled";
   const running = session.status === "running";
   const busy = pending || running;
   const view = session.attempts.find((a) => a.id === viewId) ?? null;
@@ -75,7 +75,7 @@ function Workspace({ session, setSession, repo, status, onBack, say, onError }: 
       } catch {
         // Storage may be busy. Keep asking.
       }
-      if (!stopped) timer = window.setTimeout(poll, 600);
+      if (!stopped) timer = window.setTimeout(poll, 1000);
     };
     timer = window.setTimeout(poll, 400);
     return () => {
@@ -121,7 +121,7 @@ function Workspace({ session, setSession, repo, status, onBack, say, onError }: 
     if (problem) return onError(new Error(problem));
     act(async () => {
       await intent.flush();
-      return api.importCandidate(session.id, file);
+      return api.importCandidate(session, file);
     }, true);
   };
   const numberOf = useCallback((id: string) => session.attempts.find((a) => a.id === id)?.number, [session.attempts]);
@@ -148,7 +148,7 @@ function Workspace({ session, setSession, repo, status, onBack, say, onError }: 
         <h1>Creative Merge</h1>
         <span className={`tag ${STATUS_TAG[session.status]}`}>{session.status}</span>
         <span className="spacer" />
-        <span className="hint">{readOnly ? "Read-only history" : "Saved automatically"}</span>
+        <span className="hint">{!canEdit ? "View only" : readOnly ? "Read-only history" : "Saved automatically"}</span>
         <button className="small ghost" onClick={() => exportSession(session.id, "md")}>↓ Markdown</button>
         <button className="small ghost" onClick={() => exportSession(session.id, "json")}>↓ JSON</button>
         {!readOnly && <button className="small ghost" disabled={busy} onClick={() => setModal("discard")}>Discard</button>}
@@ -180,7 +180,7 @@ function Workspace({ session, setSession, repo, status, onBack, say, onError }: 
             ) : (
               <p className="hint" lang="ko">
                 {engine
-                  ? "요청문과 축소한 이미지가 Cloudflare Workers AI로 전송됩니다. 개인적인 이미지는 쓰지 마세요."
+                  ? "요청문과 축소한 이미지가 Cloudflare Workers AI로 전송되고, 요청문과 결과는 이 사이트에 공개됩니다. 개인적인 내용은 쓰지 마세요."
                   : "AI를 쓸 수 있는지 확인하는 중입니다…"}
               </p>
             )}
@@ -228,8 +228,8 @@ function Workspace({ session, setSession, repo, status, onBack, say, onError }: 
               <div>
                 <span className="spinner" />
                 <b>Generating attempt {view.number}…</b>
-                <p>Keep this tab open. You can go back to the repository meanwhile.</p>
-                <button disabled={pending} onClick={() => act(() => api.cancelAttempt(session.id, view.id))}>Cancel</button>
+                {canEdit && <p>Keep this tab open. You can go back to the repository meanwhile.</p>}
+                {canEdit && <button disabled={pending} onClick={() => act(() => api.cancelAttempt(session.id, view.id))}>Cancel</button>}
               </div>
             </div>
           )}
@@ -304,9 +304,9 @@ function Workspace({ session, setSession, repo, status, onBack, say, onError }: 
           attempt={view}
           repo={repo}
           onClose={() => setModal(null)}
-          onApprove={async (message, newBranch) => {
+          onApprove={async (message, author, newBranch) => {
             await intent.flush();
-            const done = await api.approve(session.id, view.id, message, newBranch);
+            const done = await api.approve(session.id, view.id, message, author, newBranch);
             say(`Merge commit created on ${newBranch ?? session.startBranch}`);
             onBack(done.mergedCommitId!);
           }}
