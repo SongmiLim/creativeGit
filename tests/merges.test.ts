@@ -231,3 +231,16 @@ test("the Markdown log labels mock results", async () => {
   expect(text).toContain("MOCK, not a real evaluation");
   expect(text).toContain("> A의 형태 + B의 재질");
 });
+
+test("a merge survives archiving B's branch, and approving it brings B back to the graph", async () => {
+  const { repo, merges, demo } = await setup();
+  const { id } = demo.project;
+  const tip = tips(demo)["material-study"]!;
+  const session = await merges.start(id, tip);
+  expect((await repo.archiveBranch(id, "material-study")).commits).toHaveLength(3);
+  const { attempts } = await merges.importCandidate(session.id, png("candidate"));
+  await merges.approve(session.id, attempts[0]!.id, "Merged", "merged");
+  const state = await repo.state(id);
+  expect(state.commits).toHaveLength(6);
+  expect(state.commits.at(-1)!.parents[1]).toBe(tip);
+});

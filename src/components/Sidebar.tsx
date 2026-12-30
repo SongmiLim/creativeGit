@@ -1,15 +1,17 @@
 import { exportProject } from "../api";
 import type { RepoState } from "../types";
-import { short } from "../util";
+import { menuPoint, short } from "../util";
 
 type Props = {
   repo: RepoState;
   onCheckout: (branch: string) => void;
   onNewBranch: () => void;
+  onMenu: (branch: string, x: number, y: number) => void;
+  onRestore: (branch: string) => void;
   onOpenSession: (id: string) => void;
 };
 
-export function Sidebar({ repo, onCheckout, onNewBranch, onOpenSession }: Props) {
+export function Sidebar({ repo, onCheckout, onNewBranch, onMenu, onRestore, onOpenSession }: Props) {
   const open = repo.sessions.filter((s) => s.status !== "approved" && s.status !== "cancelled");
   return (
     <aside className="sidebar" aria-label="Branches and sessions">
@@ -20,7 +22,18 @@ export function Sidebar({ repo, onCheckout, onNewBranch, onOpenSession }: Props)
       {repo.branches.map(({ name }) => {
         const active = name === repo.head.branch;
         return (
-          <button key={name} className={`branch ${active ? "active" : ""}`} aria-current={active} title={`Check out ${name}`} onClick={() => !active && onCheckout(name)}>
+          <button
+            key={name}
+            className={`branch ${active ? "active" : ""}`}
+            aria-current={active}
+            title={active ? "Right-click for actions" : `Check out ${name}. Right-click for actions`}
+            onClick={() => !active && onCheckout(name)}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              const { x, y } = menuPoint(event);
+              onMenu(name, x, y);
+            }}
+          >
             <span className="ellipsis">{name}</span>
             {active && <span className="mono">HEAD</span>}
           </button>
@@ -39,6 +52,18 @@ export function Sidebar({ repo, onCheckout, onNewBranch, onOpenSession }: Props)
           <span className="hint">{session.status}</span>
         </button>
       ))}
+      {repo.archived.length > 0 && (
+        <details className="archived">
+          <summary>Archived ({repo.archived.length})</summary>
+          {repo.archived.map(({ name }) => (
+            <div key={name} className="row">
+              <span className="ellipsis" title={name}>{name}</span>
+              <span className="spacer" />
+              <button className="small ghost" aria-label={`Restore ${name}`} onClick={() => onRestore(name)}>Restore</button>
+            </div>
+          ))}
+        </details>
+      )}
       <div className="side-foot">
         <button className="small ghost" onClick={() => exportProject(repo.project.id)}>↓ Export project log</button>
         <p className="hint">Saved only in this browser. Clearing site data deletes it.</p>

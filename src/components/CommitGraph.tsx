@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CARD, layoutGraph } from "../graphLayout";
 import type { RepoState } from "../types";
-import { branchesAt, short } from "../util";
+import { branchesAt, menuPoint, short } from "../util";
 import { Thumb } from "./ui";
 
 const LANE_COLORS = ["#7f9f83", "#8d7dbb", "#b39a6b", "#6b9ca3", "#a9808a"];
@@ -97,10 +97,8 @@ export function CommitGraph({ repo, selectedId, onSelect, onMenu, onImport }: Pr
                   onContextMenu={(event) => {
                     event.preventDefault();
                     onSelect(commit.id);
-                    // The keyboard menu key reports no useful pointer position.
-                    const box = event.currentTarget.getBoundingClientRect();
-                    const byKeyboard = event.button !== 2;
-                    onMenu(commit.id, byKeyboard ? box.left + 20 : event.clientX, byKeyboard ? box.top + 40 : event.clientY);
+                    const { x, y } = menuPoint(event);
+                    onMenu(commit.id, x, y);
                   }}
                 >
                   {refs.length > 0 && (

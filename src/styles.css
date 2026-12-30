@@ -89,6 +89,8 @@ label.check { display: flex; align-items: center; gap: 8px; font-weight: 400; fo
 .sidebar > .hint { padding-left: 10px; }
 .branch { justify-content: space-between; background: transparent; border-color: transparent; padding: 9px 10px; }
 .branch.active { background: #26332a; border-color: #3c4e3e; color: var(--mint); }
+.archived { margin-top: 18px; padding-left: 10px; color: var(--muted); }
+.archived summary { cursor: pointer; font-size: 12px; font-weight: 600; padding: 6px 0; }
 .side-foot { margin-top: auto; padding-top: 16px; }
 
 .canvas { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--canvas); }
@@ -121,7 +123,7 @@ dd { overflow-wrap: anywhere; }
 .actions { display: grid; gap: 8px; }
 
 .menu { position: fixed; z-index: 15; width: 230px; padding: 5px; background: #292c29; border: 1px solid var(--line2); border-radius: 7px; box-shadow: 0 12px 36px #000a; }
-.menu button { width: 100%; justify-content: flex-start; background: transparent; border: 0; }
+.menu button { width: 100%; justify-content: flex-start; background: transparent; border: 0; text-align: left; overflow-wrap: anywhere; }
 
 /* Dialogs */
 .dialog { width: min(520px, calc(100vw - 32px)); max-height: 92vh; padding: 0; color: var(--text); background: var(--raised); border: 1px solid var(--line2); border-radius: 12px; }

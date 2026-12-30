@@ -22,7 +22,7 @@ export async function getCommit(tx: Tx, projectId: string, id: string): Promise<
 
 export async function getBranch(tx: Tx, projectId: string, name: string): Promise<BranchRow> {
   const branch = await tx.objectStore("branches").get([projectId, name.toLowerCase()]);
-  if (!branch) throw notFound(`Branch ${name}`);
+  if (!branch || branch.archived) throw notFound(`Branch ${name}`);
   return branch;
 }
 
@@ -45,8 +45,9 @@ export async function addBranch(tx: Tx, projectId: string, rawName: string, comm
     throw new AppError("bad_branch_name", "Branch names use letters, digits, - _ . / and start with a letter or digit (40 max).");
   }
   const key = name.toLowerCase();
-  if (await tx.objectStore("branches").getKey([projectId, key])) {
-    throw new AppError("branch_exists", `A branch named ${name} already exists.`);
+  const existing = await tx.objectStore("branches").get([projectId, key]);
+  if (existing) {
+    throw new AppError("branch_exists", `${existing.archived ? "An archived branch" : "A branch"} named ${existing.name} already exists.`);
   }
   await tx.objectStore("branches").add({ projectId, key, name, commitId, createdAt: now() });
   return name;
@@ -89,6 +90,20 @@ export async function addProject(tx: Tx, name: string, isDemo = false): Promise<
   return id;
 }
 
+/** The given commits and all their ancestors. */
+function reachable(commits: CommitRow[], from: (string | null)[]): Set<string> {
+  const parents = new Map(commits.map((c) => [c.id, c.parents]));
+  const found = new Set<string>();
+  const queue = from.filter((id) => id !== null);
+  while (queue.length) {
+    const id = queue.pop()!;
+    if (found.has(id)) continue;
+    found.add(id);
+    queue.push(...(parents.get(id) ?? []));
+  }
+  return found;
+}
+
 export class Repository {
   constructor(private db: Database, private decode: Decoder) {}
 
@@ -106,12 +121,20 @@ export class Repository {
     return this.state(await this.db.write((tx) => addProject(tx, name)));
   }
 
-  /** Everything the workspace screen needs, read from one snapshot. */
-  state(projectId: string): Promise<RepoState> {
+  /**
+   * Everything the workspace screen needs, read from one snapshot. Commits that only archived
+   * branches lead to are left out, unless `everything` is set.
+   */
+  state(projectId: string, everything = false): Promise<RepoState> {
     return this.db.read(async (tx) => {
       const project = await getProject(tx, projectId);
       const commits = await tx.objectStore("commits").index("project").getAll(projectId);
-      const branches = await tx.objectStore("branches").index("project").getAll(projectId);
+      const allBranches = (await tx.objectStore("branches").index("project").getAll(projectId))
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.name.localeCompare(b.name));
+      const branches = allBranches.filter((b) => !b.archived);
+      const head = await headCommitId(tx, project);
+      const listed = reachable(commits, [head, ...(everything ? allBranches : branches).map((b) => b.commitId)]);
+      const brief = ({ name, commitId }: BranchRow) => ({ name, commitId });
       const sessions = await tx.objectStore("sessions").index("project").getAll(projectId);
       const summaries = [];
       for (const s of sessions.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))) {
@@ -125,11 +148,10 @@ export class Repository {
       }
       return {
         project: { id: project.id, name: project.name, isDemo: project.isDemo },
-        head: { branch: project.headBranch, commitId: await headCommitId(tx, project) },
-        branches: branches
-          .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.name.localeCompare(b.name))
-          .map(({ name, commitId }) => ({ name, commitId })),
-        commits: commits.sort((a, b) => a.seq - b.seq).map(({ projectId: _, seq: __, ...commit }) => commit),
+        head: { branch: project.headBranch, commitId: head },
+        branches: branches.map(brief),
+        archived: allBranches.filter((b) => b.archived).map(brief),
+        commits: commits.filter((c) => listed.has(c.id)).sort((a, b) => a.seq - b.seq).map(({ projectId: _, seq: __, ...commit }) => commit),
         sessions: summaries,
       };
     });
@@ -149,6 +171,29 @@ export class Repository {
       await getCommit(tx, projectId, commitId);
       const branch = await addBranch(tx, projectId, name, commitId);
       if (checkout) await setHead(tx, projectId, { branch });
+    });
+    return this.state(projectId);
+  }
+
+  /** Puts a branch away. Nothing is deleted, and `restoreBranch` brings it back as it was. */
+  async archiveBranch(projectId: string, name: string): Promise<RepoState> {
+    await this.db.write(async (tx) => {
+      const project = await getProject(tx, projectId);
+      const branch = await getBranch(tx, projectId, name);
+      if (project.headBranch === branch.name) {
+        throw new AppError("branch_checked_out", `${branch.name} is checked out. Check out another branch first.`);
+      }
+      await tx.objectStore("branches").put({ ...branch, archived: true });
+    });
+    return this.state(projectId);
+  }
+
+  async restoreBranch(projectId: string, name: string): Promise<RepoState> {
+    await this.db.write(async (tx) => {
+      await getProject(tx, projectId);
+      const branch = await tx.objectStore("branches").get([projectId, name.toLowerCase()]);
+      if (!branch) throw notFound(`Branch ${name}`);
+      await tx.objectStore("branches").put({ ...branch, archived: false });
     });
     return this.state(projectId);
   }

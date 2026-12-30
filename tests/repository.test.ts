@@ -56,6 +56,39 @@ test.each(["", " ", "-x", "한글", "a b", "x".repeat(41), "x?", "MAIN"])("branc
   expect(await repo.state(demo.project.id)).toEqual(demo);
 });
 
+test("archiving hides a branch and its own commits, and restoring brings back the same state", async () => {
+  const { db, repo, demo } = await setup();
+  const { id } = demo.project;
+  const state = await repo.archiveBranch(id, "material-study");
+  expect(state.archived).toEqual([{ name: "material-study", commitId: tips(demo)["material-study"] }]);
+  expect(Object.keys(tips(state)).sort()).toEqual(["form-study", "main"]);
+  expect(state.commits.map((c) => c.message)).toEqual(["Initial loop concept", "Explore a taller silhouette", "Refine asymmetry and silhouette"]);
+  expect((await repo.state(id, true)).commits).toEqual(demo.commits);
+  expect(await db.read((tx) => tx.objectStore("commits").getAll())).toHaveLength(5);
+  expect(await repo.restoreBranch(id, "material-study")).toEqual(demo);
+});
+
+test("commits that another branch or a detached HEAD leads to stay listed", async () => {
+  const { repo, demo } = await setup();
+  const { id } = demo.project;
+  expect((await repo.archiveBranch(id, "main")).commits).toEqual(demo.commits); // an ancestor of the others
+  await repo.checkout(id, { commitId: tips(demo)["material-study"]! });
+  expect((await repo.archiveBranch(id, "material-study")).commits).toHaveLength(5);
+  expect((await repo.checkout(id, { branch: "form-study" })).commits).toHaveLength(3);
+});
+
+test("HEAD cannot be archived, and an archived branch cannot be used until restored", async () => {
+  const { repo, demo } = await setup();
+  const { id } = demo.project;
+  await expect(repo.archiveBranch(id, "form-study")).rejects.toMatchObject({ code: "branch_checked_out" });
+  await expect(repo.archiveBranch(id, "nope")).rejects.toMatchObject({ code: "not_found" });
+  const archived = await repo.archiveBranch(id, "main");
+  await expect(repo.checkout(id, { branch: "main" })).rejects.toMatchObject({ code: "not_found" });
+  await expect(repo.commitImage(id, png(), to("main", tips(demo).main!))).rejects.toMatchObject({ code: "not_found" });
+  await expect(repo.createBranch(id, "Main", demo.commits[0]!.id, false)).rejects.toThrow("An archived branch named main");
+  expect(await repo.state(id)).toEqual(archived);
+});
+
 test("commits of another project are not reachable", async () => {
   const { repo, demo } = await setup();
   const other = (await repo.createProject("Other")).project.id;

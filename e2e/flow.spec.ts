@@ -152,6 +152,25 @@ test("the context menu works from the keyboard", async ({ page }) => {
   await expect(card(page, /violet lacquer/)).toBeFocused();
 });
 
+test("a branch is archived without questions and restored", async ({ page }) => {
+  const sidebar = page.getByLabel("Branches and sessions");
+  await sidebar.getByRole("button", { name: /form-study/ }).click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: /Archive branch/ })).toBeDisabled(); // HEAD
+  await page.keyboard.press("Escape");
+
+  await card(page, /violet lacquer/).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Archive branch material-study" }).click();
+  await expect(page.getByText("3 commits · 2 branches")).toBeVisible();
+  await expect(card(page, /violet lacquer/)).toHaveCount(0);
+
+  await page.reload();
+  await sidebar.getByText("Archived (1)").click();
+  await sidebar.getByRole("button", { name: "Restore material-study" }).click();
+  await expect(page.getByText("5 commits · 3 branches")).toBeVisible();
+  await expect(card(page, /violet lacquer/)).toBeVisible();
+  await expect(sidebar.getByText(/Archived \(/)).toHaveCount(0);
+});
+
 test("panels do not overflow sideways", async ({ page }) => {
   const overflowing = () =>
     page.evaluate(() =>

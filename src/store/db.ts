@@ -23,7 +23,7 @@ export type AssetRow = {
   createdAt: string;
 };
 export type CommitRow = Commit & { projectId: string; seq: number };
-export type BranchRow = { projectId: string; key: string; name: string; commitId: string | null; createdAt: string };
+export type BranchRow = { projectId: string; key: string; name: string; commitId: string | null; createdAt: string; archived?: boolean };
 export type SessionRow = {
   id: string;
   projectId: string;

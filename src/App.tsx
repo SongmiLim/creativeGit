@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
 import { CommitGraph } from "./components/CommitGraph";
-import { ContextMenu } from "./components/ContextMenu";
+import { ContextMenu, type MenuItem } from "./components/ContextMenu";
 import { BranchDialog, ConfirmDialog, ImportDialog, ProjectDialog } from "./components/dialogs";
 import { checkoutTargets, Inspector, type CommitActions } from "./components/Inspector";
 import { Sidebar } from "./components/Sidebar";
 import { MergeView } from "./merge/MergeView";
 import type { AppStatus, Project, RepoState } from "./types";
-import { short } from "./util";
+import { branchesAt, short } from "./util";
 
 // The address holds the current screen, so refresh and the Back button work.
 //   #/<projectId>            repository
@@ -30,7 +30,7 @@ export function App() {
   const [repo, setRepo] = useState<RepoState | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [modal, setModal] = useState<Modal | null>(null);
-  const [menu, setMenu] = useState<{ commitId: string; x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<{ target: { commitId: string } | { branch: string }; x: number; y: number } | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const [loadError, setLoadError] = useState("");
 
@@ -138,6 +138,32 @@ export function App() {
     importImage: () => setModal({ kind: "import" }),
   };
 
+  const archiveItem = (name: string): MenuItem => {
+    const isHead = name === repo.head.branch;
+    return {
+      label: isHead ? "▽ Archive branch (in use as HEAD)" : `▽ Archive branch ${name}`,
+      disabled: isHead,
+      onSelect: () => api.archiveBranch(projectId, name).then((state) => {
+        show(state);
+        say(`Archived ${name}. Restore it from Archived on the left.`);
+      }, fail),
+    };
+  };
+  const commitMenu = (commitId: string): MenuItem[] => [
+    { label: "⑂ Merge into HEAD", disabled: commitId === repo.head.commitId, onSelect: () => actions.merge(commitId) },
+    ...checkoutTargets(repo, commitId).map(({ label, target }) => ({ label: `↪ ${label}`, onSelect: () => actions.checkout(target) })),
+    { label: "＋ Create branch here", onSelect: () => actions.branch(commitId) },
+    ...branchesAt(repo, commitId).map(archiveItem),
+  ];
+  const branchMenu = (name: string): MenuItem[] => {
+    const tip = repo.branches.find((b) => b.name === name)?.commitId;
+    return [
+      { label: `↪ Checkout ${name}`, disabled: name === repo.head.branch, onSelect: () => actions.checkout({ branch: name }) },
+      { label: "＋ Create branch here", disabled: !tip, onSelect: () => actions.branch(tip!) },
+      archiveItem(name),
+    ];
+  };
+
   return (
     <div className="app">
       <header className="topbar">
@@ -180,13 +206,18 @@ export function App() {
             repo={repo}
             onCheckout={(branch) => actions.checkout({ branch })}
             onNewBranch={() => setModal({ kind: "branch", commitId: repo.head.commitId! })}
+            onMenu={(branch, x, y) => setMenu({ target: { branch }, x, y })}
+            onRestore={(name) => api.restoreBranch(projectId, name).then((state) => {
+              show(state, state.branches.find((b) => b.name === name)?.commitId);
+              say(`Restored ${name}`);
+            }, fail)}
             onOpenSession={actions.openSession}
           />
           <CommitGraph
             repo={repo}
             selectedId={selectedId}
             onSelect={setSelectedId}
-            onMenu={(commitId, x, y) => setMenu({ commitId, x, y })}
+            onMenu={(commitId, x, y) => setMenu({ target: { commitId }, x, y })}
             onImport={actions.importImage}
           />
           <Inspector repo={repo} commitId={selectedId} actions={actions} />
@@ -204,11 +235,7 @@ export function App() {
           x={menu.x}
           y={menu.y}
           onClose={closeMenu}
-          items={[
-            { label: "⑂ Merge into HEAD", disabled: menu.commitId === repo.head.commitId, onSelect: () => actions.merge(menu.commitId) },
-            ...checkoutTargets(repo, menu.commitId).map(({ label, target }) => ({ label: `↪ ${label}`, onSelect: () => actions.checkout(target) })),
-            { label: "＋ Create branch here", onSelect: () => actions.branch(menu.commitId) },
-          ]}
+          items={"branch" in menu.target ? branchMenu(menu.target.branch) : commitMenu(menu.target.commitId)}
         />
       )}
       {modal?.kind === "branch" && (

@@ -47,6 +47,8 @@ export const api = {
   project: viaRepo("state"),
   checkout: viaRepo("checkout"),
   createBranch: viaRepo("createBranch"),
+  archiveBranch: viaRepo("archiveBranch"),
+  restoreBranch: viaRepo("restoreBranch"),
   commitImage: viaRepo("commitImage"),
 
   startSession: viaMerges("start"),
@@ -94,7 +96,7 @@ export async function exportSession(id: string, format: "json" | "md") {
 }
 
 export async function exportProject(id: string) {
-  const state = await api.project(id);
+  const state = await api.project(id, true); // the log keeps archived work
   const sessions = await Promise.all(state.sessions.map((s) => api.session(s.id)));
   download(`creative-git-project-${id.slice(0, 7)}.json`, json({ ...state, sessions }), "application/json");
 }

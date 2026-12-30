@@ -32,8 +32,9 @@ export type Project = { id: string; name: string; isDemo: boolean };
 export type RepoState = {
   project: Project;
   head: { branch: string | null; commitId: string | null };
-  branches: Branch[];
-  commits: Commit[]; // oldest first
+  branches: Branch[]; // without archived ones
+  archived: Branch[];
+  commits: Commit[]; // oldest first; only those a branch or HEAD leads to
   sessions: SessionSummary[]; // most recently used first
 };
 
