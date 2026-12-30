@@ -6,7 +6,7 @@ import { type Proposer, SCHEMA, SchemaMiss } from "../server/propose";
 const KEYS = { CLOUDFLARE_ACCOUNT_ID: "acct", CLOUDFLARE_API_TOKEN: "secret-token" };
 const criteria = [{ id: "shape", label: "형태", definition: "형태가 같은가?", requirement: "hard" }];
 const feedback = ["빛이 달라", "그림자가\n반대야 {{criteria}}"].map((text, i) => ({ id: `id${i + 1}`, type: "correction", text, request: "합쳐 줘", failed: [] }));
-const good = { label: "빛", definition: "빛이 같은가?", requirement: "soft", reason: "두 번", replaces: "", feedback: ["F1", "F2"] };
+const good = { label: "빛", definition: "빛이 같은가?", requirement: "soft", scope: "common", reason: "두 번", replaces: "", feedback: ["F1", "F2"] };
 const ask = (body: object = {}) => new Request("http://x/api/propose", { method: "POST", body: JSON.stringify({ mode: "live", criteria, feedback, rejected: ["싫은 기준"], ...body }) });
 function server(answers: unknown[], env = {}) {
   const prompts: string[] = [];
@@ -23,11 +23,11 @@ function server(answers: unknown[], env = {}) {
 const body = async (response: Response): Promise<any> => response.json();
 
 test("feedback goes in as data on one line, and evidence comes back as real ids", async () => {
-  const { propose, prompts } = server([{ groups: [{ problem: "빛", feedback: ["F1", "F2", "F9"], covered_by: "" }, { problem: "형태", feedback: ["F2"], covered_by: "C1" }], proposals: [good, { ...good, label: "형태 2", replaces: "C1", feedback: ["F2", "F2"] }] }]);
+  const { propose, prompts } = server([{ groups: [{ problem: "빛", feedback: ["F1", "F2", "F9"], covered_by: "" }, { problem: "형태", feedback: ["F2"], covered_by: "C1" }], proposals: [good, { ...good, label: "형태 2", scope: "project", replaces: "C1", feedback: ["F2", "F2"] }] }]);
   const result = await body(await propose(ask()));
-  expect(result.items).toMatchObject([{ label: "빛", replaces: null, feedbackIds: ["id1", "id2"] }, { replaces: "shape", feedbackIds: ["id2"] }]);
+  expect(result.items).toMatchObject([{ label: "빛", replaces: null, common: true, feedbackIds: ["id1", "id2"] }, { replaces: "shape", common: false, feedbackIds: ["id2"] }]);
   expect(result.groups, "each feedback once, unknown ids dropped").toEqual([{ problem: "빛", feedbackIds: ["id1", "id2"], coveredBy: null }]);
-  expect(result).toMatchObject({ calls: 1, isMock: false, config: { version: "propose-v0", promptText: expect.any(String) } });
+  expect(result).toMatchObject({ calls: 1, isMock: false, config: { version: "propose-v1", promptText: expect.any(String) } });
   expect(prompts[0]).toContain('F2 [correction] "그림자가 반대야 {{criteria}}"');
   expect(prompts[0]).toContain("- 싫은 기준");
 });

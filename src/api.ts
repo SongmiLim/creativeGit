@@ -65,6 +65,8 @@ export const api = {
   rubric: (projectId: string): Promise<RubricState> => call("rubric", { projectId }),
   saveRubric: (projectId: string, basedOn: number, criteria: (Omit<Criterion, "id"> & { id?: string })[], note: string): Promise<RubricState> =>
     call("saveRubric", { projectId, basedOn, criteria, note, author: nickname.get() }),
+  saveCommon: (projectId: string, basedOn: number, criteria: (Omit<Criterion, "id"> & { id?: string })[], note: string): Promise<RubricState> =>
+    call("saveCommon", { projectId, basedOn, criteria, note, author: nickname.get() }),
   propose: (projectId: string, mode: Mode, state: RubricState) => propose(projectId, mode, state),
   decideProposal: (projectId: string, proposalId: string, decisions: Decision[]): Promise<RubricState> => call("decideProposal", { projectId, proposalId, decisions, author: nickname.get() }),
 

@@ -16,10 +16,24 @@ export type NewProposal = Pick<Proposal, "basedOn" | "feedbackIds" | "groups" | 
 
 const versionsOf = (tx: Tx, projectId: string) => find<Row<RubricVersion>>(tx, "rubrics", { projectId }, "order by number");
 
-/** The criteria in use. Until something is recorded about them, that is the recommended set. */
+type CommonRow = Omit<RubricVersion, "byOwner">;
+/** Every version of the common criteria. Until the owner changes them, that is the recommended set. */
+async function commonVersions(tx: Tx, starter: Criterion[]): Promise<RubricVersion[]> {
+  const rows = await find<CommonRow>(tx, "common_rubrics", {}, "order by number");
+  if (!rows.length) return [{ number: 1, criteria: starter, note: "추천 기준", author: "", byOwner: false, proposalId: null, createdAt: "" }];
+  return rows.map((row) => ({ ...row, byOwner: true }));
+}
+
+/**
+ * The criteria in use. Until something is recorded about them, that is the common set of the time
+ * the project was made, so a later change of the common criteria never reaches existing projects.
+ */
 export async function currentRubric(tx: Tx, projectId: string, starter: Criterion[]): Promise<RubricVersion> {
   const [last] = await find<Row<RubricVersion>>(tx, "rubrics", { projectId }, "order by number desc limit 1");
-  return last ?? { number: 1, criteria: starter, note: "추천 기준으로 시작", author: "", byOwner: false, proposalId: null, createdAt: "" };
+  if (last) return last;
+  const [project] = await find<{ createdAt: string }>(tx, "projects", { id: projectId });
+  const common = (await commonVersions(tx, starter)).findLast((v) => v.createdAt <= (project?.createdAt ?? ""));
+  return { number: 1, criteria: common?.criteria ?? starter, note: common && common.number > 1 ? `공통 기준(v${common.number})으로 시작` : "추천 기준으로 시작", author: "", byOwner: false, proposalId: null, createdAt: "" };
 }
 
 /** Same, but stores the recommended set first, so later changes to the file cannot rewrite history. */
@@ -45,11 +59,33 @@ function settle(draft: CriterionDraft, current: Criterion[]): Criterion {
   return same ? { ...same, requirement: next.requirement } : { id: newId(), ...next };
 }
 
-async function addVersion(tx: Tx, who: Visitor, projectId: string, current: RubricVersion, criteria: Criterion[], fields: { note: string; author: string; proposalId?: string }) {
+type Origin = { note: string; author: string; proposalId?: string };
+
+function checkSet(current: RubricVersion, criteria: Criterion[]) {
   if (!criteria.length) throw refuse("bad_criterion", "기준은 하나 이상 있어야 합니다.", 400);
   if (criteria.length > MAX_CRITERIA) throw refuse("too_many", `기준은 ${MAX_CRITERIA}개까지 쓸 수 있습니다.`, 400);
   if (new Set(criteria.map((c) => c.label)).size !== criteria.length) throw refuse("bad_criterion", "이름이 같은 기준이 있습니다.", 400);
   if (current.number >= MAX_VERSIONS) throw refuse("too_many", `기준은 ${MAX_VERSIONS}번까지 바꿀 수 있습니다.`);
+}
+
+async function addCommonVersion(tx: Tx, who: Visitor, current: RubricVersion, criteria: Criterion[], fields: Origin) {
+  if (!who.isOwner) throw refuse("owner_only", "공통 기준은 사이트 주인만 바꿀 수 있습니다.", 403);
+  checkSet(current, criteria);
+  if (!current.createdAt) { // keep what it was before the first change
+    const { byOwner: _, ...first } = current;
+    await insert(tx, "common_rubrics", { ...first, createdAt: new Date(0).toISOString() });
+  }
+  await insert(tx, "common_rubrics", { number: current.number + 1, criteria, note: fields.note.trim().slice(0, 500), author: checkAuthor(fields.author), proposalId: fields.proposalId, createdAt: now() });
+}
+
+/** One change of the common criteria at a time, from any project. */
+async function lockCommon(tx: Tx, starter: Criterion[]): Promise<RubricVersion> {
+  await tx.query("select pg_advisory_xact_lock(hashtext('common_rubrics'))");
+  return (await commonVersions(tx, starter)).at(-1)!;
+}
+
+async function addVersion(tx: Tx, who: Visitor, projectId: string, current: RubricVersion, criteria: Criterion[], fields: Origin) {
+  checkSet(current, criteria);
   await insert(tx, "rubrics", {
     projectId, number: current.number + 1, criteria, note: fields.note.trim().slice(0, 500), author: checkAuthor(fields.author),
     byOwner: who.isOwner, proposalId: fields.proposalId, createdAt: now(),
@@ -92,7 +128,7 @@ export class Rubrics {
       const stored = await versionsOf(tx, projectId);
       const versions = (stored.length ? stored : [await currentRubric(tx, projectId, this.starter)]).map(({ projectId: _, ...v }: any) => v as RubricVersion);
       const proposals = (await find<Row<Proposal>>(tx, "proposals", { projectId }, "order by created_at")).map(({ projectId: _, ...p }) => p);
-      return { mine, versions, proposals, ...(await feedbackOf(tx, projectId, versions)) };
+      return { mine, versions, common: await commonVersions(tx, this.starter), canEditCommon: who.isOwner, proposals, ...(await feedbackOf(tx, projectId, versions)) };
     });
   }
 
@@ -113,6 +149,18 @@ export class Rubrics {
       if (JSON.stringify(criteria) === JSON.stringify(current.criteria)) throw refuse("no_change", "바뀐 내용이 없습니다.", 400);
       await addVersion(tx, who, projectId, current, criteria, { note: note || "직접 고침", author });
     });
+  }
+
+  /** The owner's own edit of what new projects start with. */
+  async saveCommon(who: Visitor, projectId: string, basedOn: number, drafts: CriterionDraft[], note: string, author: string): Promise<RubricState> {
+    await this.db.transaction(async (tx) => {
+      const current = await lockCommon(tx, this.starter);
+      if (current.number !== basedOn) throw refuse("rubric_changed", "그사이 공통 기준이 바뀌었습니다. 새로고침한 뒤 다시 고쳐 주세요.");
+      const criteria = drafts.map((d) => settle(d, current.criteria));
+      if (JSON.stringify(criteria) === JSON.stringify(current.criteria)) throw refuse("no_change", "바뀐 내용이 없습니다.", 400);
+      await addCommonVersion(tx, who, current, criteria, { note: note || "직접 고침", author });
+    });
+    return this.state(who, projectId);
   }
 
   /** Records what the AI answered, also when it failed. Changes no criterion. */
@@ -137,7 +185,10 @@ export class Rubrics {
     });
   }
 
-  /** The person's answer to every item, given once. Accepted items become the next version. */
+  /**
+   * The person's answer to every item, given once. Accepted items become the next version. The owner
+   * may also put them into the common criteria, for projects made from then on.
+   */
   decide(who: Visitor, projectId: string, proposalId: string, decisions: Decision[], author: string): Promise<RubricState> {
     return this.change(who, projectId, async (tx) => {
       const [proposal] = await find<Row<Proposal>>(tx, "proposals", { id: proposalId, projectId });
@@ -147,6 +198,7 @@ export class Rubrics {
       const current = await fixRubric(tx, projectId, this.starter);
       let criteria = current.criteria;
       const accepted: string[] = [];
+      const forAll: { next: Criterion; replaces: string | null }[] = [];
       decisions.forEach((decision, i) => {
         if (!decision.accepted) return;
         const { replaces } = proposal.items[i] as ProposalItem;
@@ -156,9 +208,18 @@ export class Rubrics {
           criteria = criteria.map((c) => (c.id === replaces ? next : c));
         } else criteria = [...criteria, next];
         accepted.push(next.label);
+        if (decision.common) forAll.push({ next, replaces });
       });
       await update(tx, "proposals", { id: proposalId }, { decisions });
       if (accepted.length) await addVersion(tx, who, projectId, current, criteria, { note: `AI 제안 채택: ${accepted.join(", ")}`, author, proposalId });
+      if (!forAll.length) return;
+      const common = await lockCommon(tx, this.starter);
+      let shared = common.criteria;
+      for (const { next, replaces } of forAll) {
+        if (shared.some((c) => c.label === next.label && c.id !== replaces)) throw refuse("bad_criterion", `공통 기준에 이미 "${next.label}"이(가) 있습니다. 공통 기준에는 추가하지 않거나 이름을 바꿔 주세요.`, 400);
+        shared = shared.some((c) => c.id === replaces) ? shared.map((c) => (c.id === replaces ? next : c)) : [...shared, next];
+      }
+      await addCommonVersion(tx, who, common, shared, { note: `AI 제안 채택: ${forAll.map((f) => f.next.label).join(", ")}`, author, proposalId });
     });
   }
 }

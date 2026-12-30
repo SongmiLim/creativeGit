@@ -72,13 +72,14 @@ function listOf<T>(value: unknown, max: number, valid: (v: any) => boolean, buil
 }
 const ids = (value: unknown) => listOf(value, 500, isId, (v) => v as string);
 const wording = ({ label, definition, requirement }: any) => ({ label, definition, requirement });
+const drafts = (value: unknown) => listOf(value, 50, (v) => isDraft(v) && (v.id === undefined || isText(v.id)), (v): CriterionDraft => ({ id: v.id, ...wording(v) }));
 
 function proposal(raw: Record<string, unknown>): NewProposal {
   const a = new Args(raw);
   return {
     basedOn: a.size("basedOn"), feedbackIds: ids(raw.feedbackIds),
     items: listOf(raw.items, 10, (v) => isDraft(v) && isText(v.reason) && (v.replaces === null || isText(v.replaces)), (v): ProposalItem => ({
-      ...wording(v), reason: v.reason, replaces: v.replaces, feedbackIds: ids(v.feedbackIds),
+      ...wording(v), reason: v.reason, replaces: v.replaces, common: v.common === true, feedbackIds: ids(v.feedbackIds),
     })),
     groups: listOf(raw.groups, 30, (v) => isObject(v) && isText(v.problem) && (v.coveredBy === null || isText(v.coveredBy)), (v): FeedbackGroup => ({ problem: v.problem as string, feedbackIds: ids(v.feedbackIds), coveredBy: v.coveredBy as string | null })),
     isMock: a.flag("isMock"), model: a.maybe("model", (n) => a.text(n, 200)) ?? null, config: a.maybe("config", (n) => a.object<any>(n)) ?? null,
@@ -166,9 +167,10 @@ export function createStore({ db, images, ownerKey, dailyProjects = 30, starter 
     check: (who, a) => merges.check(who, a.id("sessionId"), a.id("attemptId"), a.text("criterionId", 200), a.maybe("verdict", (n) => a.one<Verdict>(n, ["pass", "needs_revision", "uncertain"])) ?? null),
 
     rubric: (who, a) => rubrics.state(who, a.id("projectId")),
-    saveRubric: (who, a) => rubrics.save(who, a.id("projectId"), a.size("basedOn"), listOf(a.any("criteria"), 50, (v) => isDraft(v) && (v.id === undefined || isText(v.id)), (v): CriterionDraft => ({ id: v.id, ...wording(v) })), a.text("note", 500), a.text("author")),
+    saveRubric: (who, a) => rubrics.save(who, a.id("projectId"), a.size("basedOn"), drafts(a.any("criteria")), a.text("note", 500), a.text("author")),
+    saveCommon: (who, a) => rubrics.saveCommon(who, a.id("projectId"), a.size("basedOn"), drafts(a.any("criteria")), a.text("note", 500), a.text("author")),
     addProposal: (who, a) => rubrics.addProposal(who, a.id("projectId"), proposal(a.object("proposal"))),
-    decideProposal: (who, a) => rubrics.decide(who, a.id("projectId"), a.id("proposalId"), listOf(a.any("decisions"), 10, (v) => isDraft(v) && isText(v.reason) && typeof v.accepted === "boolean", (v): Decision => ({ accepted: v.accepted, ...wording(v), reason: v.reason })), a.text("author")),
+    decideProposal: (who, a) => rubrics.decide(who, a.id("projectId"), a.id("proposalId"), listOf(a.any("decisions"), 10, (v) => isDraft(v) && isText(v.reason) && typeof v.accepted === "boolean", (v): Decision => ({ accepted: v.accepted, ...wording(v), reason: v.reason, common: v.accepted && v.common === true })), a.text("author")),
 
     approve: (who, a) => merges.approve(who, a.id("sessionId"), a.id("attemptId"), a.text("message"), a.text("author"), a.maybe("newBranch", a.text) ?? null),
   };

@@ -17,6 +17,7 @@ export function RubricView({ projectId, status, onBack, onOpenSession, say, onEr
   const [state, setState] = useState<RubricState | null>(null);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(false);
+  const [editingCommon, setEditingCommon] = useState(false);
   const [asking, setAsking] = useState(false);
   useEffect(() => {
     let current = true;
@@ -27,8 +28,9 @@ export function RubricView({ projectId, status, onBack, onOpenSession, say, onEr
   }, [projectId]);
   if (!state) return <main className="empty">{error ? <div role="alert"><b>{error}</b><p><button onClick={onBack}>← 버전 그래프</button></p></div> : "불러오는 중…"}</main>;
 
-  const { mine, versions, proposals, feedback, checks } = state;
+  const { mine, versions, proposals, feedback, checks, canEditCommon } = state;
   const rubric = versions.at(-1)!;
+  const common = state.common.at(-1)!;
   const open = proposals.filter((p) => !p.decisions && p.items.length > 0);
   const decided = proposals.filter((p) => p.decisions);
   const accepted = decided.flatMap((p) => p.decisions!).filter((d) => d.accepted).length;
@@ -91,6 +93,26 @@ export function RubricView({ projectId, status, onBack, onOpenSession, say, onEr
               <li key={v.number}><b>v{v.number}</b> {v.note}<span className="hint">{v.createdAt && ` · ${formatDate(v.createdAt)}`}{v.author && ` · ${v.author}`}</span></li>
             ))}
           </ol>
+          <details className="record common">
+            <summary>공통 기준 {common.criteria.length}개 (v{common.number}) · 새 프로젝트가 시작할 때 쓰는 기준</summary>
+            {editingCommon ? (
+              <EditForm
+                criteria={common.criteria}
+                onCancel={() => setEditingCommon(false)}
+                onSave={async (drafts, note) => {
+                  setState(await api.saveCommon(projectId, common.number, drafts, note));
+                  setEditingCommon(false);
+                  say(`공통 기준 v${common.number + 1}을 저장했습니다. 새 프로젝트부터 씁니다.`);
+                }}
+              />
+            ) : (
+              <>
+                <p className="hint">바뀌어도 이미 있는 프로젝트의 기준은 그대로입니다.</p>
+                <ul>{common.criteria.map((c) => <li key={c.id}><b>{c.label}</b> <span className="hint">{c.definition}</span></li>)}</ul>
+                {canEditCommon && <button className="small" onClick={() => setEditingCommon(true)}>✎ 공통 기준 고치기</button>}
+              </>
+            )}
+          </details>
         </section>
 
         <section aria-label="피드백과 제안">
@@ -111,12 +133,13 @@ export function RubricView({ projectId, status, onBack, onOpenSession, say, onEr
           {total > 0 && <p className="note">지금까지 AI 제안 {total}개 중 {accepted}개를 채택하고 {total - accepted}개를 거절했습니다.</p>}
           {open.map((p) => (
             <ProposalForm
-              key={p.id} proposal={p} readOnly={!mine} feedback={feedback} criteria={versions.find((v) => v.number === p.basedOn)!.criteria}
+              key={p.id} proposal={p} readOnly={!mine} canEditCommon={canEditCommon} feedback={feedback} criteria={versions.find((v) => v.number === p.basedOn)!.criteria}
               onDecide={async (decisions) => {
                 const next = await api.decideProposal(projectId, p.id, decisions);
                 setState(next);
                 const now = next.versions.at(-1)!.number;
-                say(now > rubric.number ? `채택한 기준으로 평가 기준 v${now}을 만들었습니다.` : "제안을 모두 거절했습니다. 기준은 그대로입니다.");
+                const shared = next.common.at(-1)!.number > common.number ? " 공통 기준에도 추가해 새 프로젝트부터 씁니다." : "";
+                say(now > rubric.number ? `채택한 기준으로 평가 기준 v${now}을 만들었습니다.${shared}` : "제안을 모두 거절했습니다. 기준은 그대로입니다.");
               }}
             />
           ))}
@@ -149,7 +172,7 @@ export function RubricView({ projectId, status, onBack, onOpenSession, say, onEr
                   <p className="hint">{formatDate(p.createdAt)} · 피드백 {p.feedbackIds.length}개 · {p.isMock ? "예시 제안" : p.model?.split("/").pop()}</p>
                   {p.items.map((_, i) => {
                     const d = p.decisions![i]!;
-                    return <p key={i}><b>{d.accepted ? "채택" : "거절"}</b> {d.label}{d.reason && ` — ${d.reason}`}</p>;
+                    return <p key={i}><b>{d.accepted ? (d.common ? "채택 (공통에도)" : "채택") : "거절"}</b> {d.label}{d.reason && ` — ${d.reason}`}</p>;
                   })}
                 </div>
               ))}
@@ -243,12 +266,12 @@ function EditForm({ criteria, onSave, onCancel }: { criteria: Criterion[]; onSav
   );
 }
 
-function ProposalForm({ proposal, feedback, criteria, readOnly, onDecide }: {
-  proposal: Proposal; feedback: FeedbackEntry[]; criteria: Criterion[]; readOnly: boolean; onDecide: (decisions: Decision[]) => Promise<void>;
+function ProposalForm({ proposal, feedback, criteria, readOnly, canEditCommon, onDecide }: {
+  canEditCommon: boolean; proposal: Proposal; feedback: FeedbackEntry[]; criteria: Criterion[]; readOnly: boolean; onDecide: (decisions: Decision[]) => Promise<void>;
 }) {
-  const [rows, setRows] = useState(proposal.items.map(({ label, definition, requirement }) => ({ label, definition, requirement, accepted: null as boolean | null, reason: "" })));
+  const [rows, setRows] = useState(proposal.items.map(({ label, definition, requirement }) => ({ label, definition, requirement, accepted: null as boolean | null, common: false, reason: "" })));
   const { error, busy, submit } = useSubmit(async () => {
-    await onDecide(rows.map((r) => ({ ...r, accepted: r.accepted! })));
+    await onDecide(rows.map((r) => ({ ...r, accepted: r.accepted!, common: r.accepted! && r.common })));
   });
   const set = (i: number, next: Partial<(typeof rows)[number]>) => setRows(rows.map((r, k) => (k === i ? { ...r, ...next } : r)));
   return (
@@ -263,6 +286,7 @@ function ProposalForm({ proposal, feedback, criteria, readOnly, onDecide }: {
             <Fields name={`제안 ${i + 1}`} value={row} disabled={readOnly || row.accepted === false} onChange={(next) => set(i, next)} />
             {old && <p className="hint">지금: {old.definition}</p>}
             <p>{item.reason}</p>
+            {item.common && <p><span className="tag">공통 추천</span> <span className="hint">{proposal.isMock ? "화면 확인용 예시 표시입니다" : "AI가 보기에 어떤 이미지에나 맞는 기준입니다"}</span></p>}
             <div className="hint">
               근거 {item.feedbackIds.length}개
               <ul>{item.feedbackIds.map((id) => <li key={id}>“{feedback.find((f) => f.id === id)?.text}”</li>)}</ul>
@@ -273,6 +297,9 @@ function ProposalForm({ proposal, feedback, criteria, readOnly, onDecide }: {
                   <button type="button" className="small" aria-pressed={row.accepted === true} onClick={() => set(i, { accepted: true })}>채택</button>
                   <button type="button" className="small" aria-pressed={row.accepted === false} onClick={() => set(i, { accepted: false })}>거절</button>
                 </div>
+                {row.accepted && canEditCommon && (
+                  <label className="row"><input type="checkbox" checked={row.common} onChange={(e) => set(i, { common: e.target.checked })} />공통 기준에도 추가 (새 프로젝트부터)</label>
+                )}
                 {row.accepted !== null && <input aria-label={`제안 ${i + 1} 이유`} value={row.reason} maxLength={300} placeholder={row.accepted ? "채택한 이유 (선택)" : "거절한 이유 (선택)"} onChange={(e) => set(i, { reason: e.target.value })} />}
               </>
             )}

@@ -239,6 +239,8 @@ button.brand:hover:enabled { background: none; }
 .rubric fieldset .hint li { margin-top: 3px; padding-left: 10px; border-left: 2px solid var(--line2); }
 .rubric .segmented { justify-self: start; }
 .rubric .record .note { margin-top: 8px; }
+.common > :not(summary) { margin-top: 10px; }
+.common ul { display: grid; gap: 6px; padding-left: 18px; }
 .criteria, .history, .feedback-list, .proposal { display: grid; gap: 12px; }
 .criteria-table { width: 100%; border-collapse: collapse; }
 .criteria-table th { padding: 6px 8px; font-size: 11px; font-weight: 600; text-align: left; color: var(--muted); border-bottom: 1px solid var(--line2); }
