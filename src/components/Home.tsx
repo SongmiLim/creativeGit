@@ -1,5 +1,6 @@
 import type { ProjectCard, ProjectList } from "../types";
 import { menuPoint } from "../util";
+import { Icon } from "./Icon";
 
 type Props = {
   list: ProjectList;
@@ -54,7 +55,7 @@ export function Home({ list: { projects, isOwner }, localCount, hasMenu, onOpen,
                   {hasMenu(p) && <button className="icon" aria-label={`${p.name} 메뉴`} onClick={(event) => {
                     const { x, y } = menuPoint(event);
                     onMenu(p, x, y);
-                  }}>⋯</button>}
+                  }}><Icon name="more" /></button>}
                 </div>
               </article>
             ))}

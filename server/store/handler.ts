@@ -110,7 +110,10 @@ export function createStore({ db, images, ownerKey, dailyProjects = 30, starter 
   const assets = new Assets(db, images);
   const copies = new Copies(db, images, repo, assets);
   const created = new MemoryLimiter(dailyProjects * 20, dailyProjects);
-  const added = new MemoryLimiter(1000, 60); // personal criteria
+  const added = new MemoryLimiter(1000, 60); // changes to criteria, personal and common
+  const limitCriteria = (who: Visitor, request: Request): undefined => {
+    if (!who.isOwner && added.take(request.headers.get("x-real-ip") ?? "local")) throw new ServerError(429, "daily_limit", "오늘 기준을 바꿀 수 있는 횟수를 모두 썼습니다. 내일 다시 시도해 주세요.");
+  };
   const owner = ownerKey && KEY.test(ownerKey) ? sha256(ownerKey) : null;
 
   const visitor = (request: Request): Visitor => {
@@ -170,16 +173,15 @@ export function createStore({ db, images, ownerKey, dailyProjects = 30, starter 
 
     criteria: (who) => rubrics.criteria(who),
     addPersonal: (who, a, request) => {
-      if (!who.isOwner && added.take(request.headers.get("x-real-ip") ?? "local")) throw new ServerError(429, "daily_limit", "오늘 더할 수 있는 기준 수를 모두 썼습니다. 내일 다시 시도해 주세요.");
+      limitCriteria(who, request);
       return rubrics.addPersonal(who, a.text("text"), a.text("author"), a.maybe("feedbackId", a.id) ?? null);
     },
     removePersonal: (who, a) => rubrics.removePersonal(who, a.id("id")),
-    feedback: (who) => rubrics.feedback(who),
-    manage: async (who) => rubrics.manage(who),
-    saveCommon: (who, a) => rubrics.save(who, a.size("basedOn"), drafts(a.any("criteria")), a.text("note", 500), a.text("author")),
-    addProposal: (who, a) => rubrics.addProposal(who, proposal(a.object("proposal"))),
+    manage: (who) => rubrics.manage(who),
+    saveCommon: (who, a, request) => limitCriteria(who, request) ?? rubrics.save(who, a.size("basedOn"), drafts(a.any("criteria")), a.text("note", 500), a.text("author")),
+    addProposal: (who, a, request) => limitCriteria(who, request) ?? rubrics.addProposal(who, proposal(a.object("proposal"))),
     projectHistory: (who, a) => rubrics.projectHistory(who, a.id("projectId")),
-    decideProposal: (who, a) => rubrics.decide(who, a.id("proposalId"), listOf(a.any("decisions"), 10, (v) => isDraft(v) && isText(v.reason) && typeof v.accepted === "boolean", (v): Decision => ({ accepted: v.accepted, ...wording(v), reason: v.reason })), a.text("author")),
+    decideProposal: (who, a, request) => limitCriteria(who, request) ?? rubrics.decide(who, a.id("proposalId"), listOf(a.any("decisions"), 10, (v) => isDraft(v) && isText(v.reason) && typeof v.accepted === "boolean", (v): Decision => ({ accepted: v.accepted, ...wording(v), reason: v.reason })), a.text("author")),
 
     approve: (who, a) => merges.approve(who, a.id("sessionId"), a.id("attemptId"), a.text("message"), a.text("author"), a.maybe("newBranch", a.text) ?? null),
   };

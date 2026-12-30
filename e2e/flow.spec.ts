@@ -57,7 +57,7 @@ test("merge: generate, regenerate with feedback, review an older attempt, approv
   await review(page).getByRole("button", { name: "다시 만들기" }).click();
   await expect(page.getByRole("img", { name: "2번 결과" })).toBeVisible();
   await page.getByText("자세한 기록").click();
-  await expect(page.locator(".record")).toContainText("A에서 바꾸기");
+  await expect(page.locator(".candidate .record")).toContainText("A에서 바꾸기");
   await expect(page.locator(".record .pre")).toContainText("A의 비례를 유지해");
 
   await attempts(page).first().click();
@@ -131,12 +131,12 @@ test("regenerate without feedback repeats the request, or uses an edited one", a
   await review(page).getByRole("button", { name: "다시 만들기" }).click();
   await expect(page.getByRole("img", { name: "2번 결과" })).toBeVisible();
   await page.getByText("자세한 기록").click();
-  await expect(page.locator(".record")).toContainText("1번과 같은 조건");
+  await expect(page.locator(".candidate .record")).toContainText("1번과 같은 조건");
   await page.getByRole("textbox", { name: "요청문" }).fill("A의 형태에 B의 색만 입혀줘.");
   await expect(review(page)).toContainText("바꾼 요청으로");
   await review(page).getByRole("button", { name: "다시 만들기" }).click();
   await expect(page.getByRole("img", { name: "3번 결과" })).toBeVisible();
-  await expect(page.locator(".record")).toContainText("B의 색만 입혀줘");
+  await expect(page.locator(".candidate .record")).toContainText("B의 색만 입혀줘");
 });
 
 test("choose the base, collect feedback, and continue from a result only when asked", async ({ page }) => {
@@ -423,7 +423,7 @@ test("AI mode sends shrunk images, says where they go, and shows the result with
   await expect(page.getByText("예시 이미지")).toHaveCount(0);
   await expect(review(page)).toContainText("AI 평가가 없습니다");
   await page.getByText("자세한 기록").click();
-  await expect(page.locator(".record")).toContainText("42");
+  await expect(page.locator(".candidate .record")).toContainText("42");
   expect(sent).toHaveLength(1);
   expect(sent[0]!.match(/\x89PNG/g)).toHaveLength(2);
   await expect(page.getByRole("group", { name: "Engine" })).toHaveCount(0);

@@ -39,27 +39,41 @@ test("the default file has 30 different criteria, 10 of them switched on, each w
   for (const key of ["id", "label", "definition", "prompt"]) expect(new Set(STARTER.map((c: any) => c[key])).size, key).toBe(30);
 });
 
-test("the owner sees everyone's feedback and the last check on each result; visitors do not", async () => {
-  const { state, rubrics } = await start();
+test("the overview has everyone's feedback and the last check on each result", async () => {
+  const { state } = await start();
   expect(state.versions).toMatchObject([{ number: 1, author: "", criteria: STARTER }]);
   expect(state.checks).toEqual({ shape_kept: { pass: 0, needs_revision: 1, uncertain: 0 } });
   expect(state.feedback).toMatchObject([{ text: "빛이 반대쪽에서 와", author: "말랑한 수달", request: "합쳐 줘", failed: ["형태 유지"], kept: false, source: { attemptNumber: 1, projectName: "Loop Object Study" } }]);
-  expect(() => rubrics.manage(ME)).toThrow(expect.objectContaining({ code: "owner_only" }));
 });
 
 test("anyone can read the feedback of open projects, but no personal criteria and nothing hidden", async () => {
   const { rubrics, repo, merges, demo, sessionId, attemptId } = await start();
   await rubrics.addPersonal(visitor("other"), "남의 취향", "Lee", null);
-  const open = await rubrics.feedback(visitor("third"));
+  expect((await rubrics.manage(visitor("other"))).feedback, "their own is there").toHaveLength(2);
+  const open = await rubrics.manage(visitor("third"));
   expect(open).toMatchObject({ isOwner: false, feedback: [{ text: "빛이 반대쪽에서 와", kept: false }] });
   expect(open.feedback).toHaveLength(1);
-  expect((await rubrics.feedback(OWNER)).feedback).toHaveLength(2);
+  expect((await rubrics.manage(OWNER)).feedback).toHaveLength(2);
   await merges.saveNote(ME, sessionId, attemptId, "아직 쓰는 중");
   expect((await merges.detail(ME, sessionId)).attempts[0]!.draftNote).toBe("아직 쓰는 중");
   expect((await merges.detail(visitor("third"), sessionId)).attempts[0]!.draftNote).toBe("");
   await repo.setHidden(OWNER, demo.project.id, true);
-  expect((await rubrics.feedback(visitor("third"))).feedback).toEqual([]);
-  expect((await rubrics.feedback(OWNER)).feedback).toHaveLength(2);
+  expect((await rubrics.manage(visitor("third"))).feedback).toEqual([]);
+  expect((await rubrics.manage(OWNER)).feedback).toHaveLength(2);
+});
+
+test("a visitor sees proposals without what was built on private words", async () => {
+  const { rubrics, proposal, item } = await start();
+  await rubrics.addPersonal(visitor("other"), "남의 취향", "Lee", null);
+  const ids = (await rubrics.manage(OWNER)).feedback.map((f) => f.id);
+  const secret = ids[1]!;
+  const mixed = { ...item, label: "섞인 것", reason: "남의 취향이 반복됨", feedbackIds: ids };
+  await rubrics.addProposal(OWNER, { ...proposal([item, mixed]), feedbackIds: ids, groups: [{ problem: "취향", feedbackIds: [secret], coveredBy: null }, { problem: "빛", feedbackIds: ids, coveredBy: null }], actualPrompt: "남의 취향" });
+  const seen = await rubrics.manage(ME);
+  expect(seen.proposals[0]).toMatchObject({ groups: [{ problem: "빛", feedbackIds: [ids[0]] }], items: [{ reason: "반복" }, { reason: "", feedbackIds: [ids[0]] }] });
+  expect(JSON.stringify(seen)).not.toContain("남의 취향");
+  expect(JSON.stringify(seen)).not.toContain(secret);
+  expect((await rubrics.manage(OWNER)).proposals[0]!.actualPrompt).toBe("남의 취향");
 });
 
 test("files for Excel and Markdown survive awkward text", () => {
@@ -163,13 +177,16 @@ test("own edits make a version; unchanged criteria keep their id, and a stale pa
   await expect(rubrics.save(OWNER, 2, [NEW, NEW], "", "Kim")).rejects.toMatchObject({ code: "bad_criterion" });
 });
 
-test("a visitor cannot change the common criteria", async () => {
-  const { rubrics, proposal, item, state } = await start();
-  const { proposals } = await rubrics.addProposal(OWNER, proposal([item]));
-  for (const attempt of [rubrics.save(ME, 1, [NEW], "", "x"), rubrics.addProposal(ME, proposal([item])), rubrics.decide(ME, proposals[0]!.id, [{ ...NEW, accepted: true, reason: "" }], "x")]) {
-    await expect(attempt).rejects.toMatchObject({ code: "owner_only" });
-  }
-  expect((await rubrics.manage(OWNER)).versions).toEqual(state.versions);
+test("a visitor can do everything with the common criteria, and going back restores the same ones", async () => {
+  const { rubrics, proposal, item } = await start();
+  const { proposals, versions } = await rubrics.addProposal(ME, proposal([item]));
+  await rubrics.decide(ME, proposals[0]!.id, [{ ...NEW, accepted: true, reason: "" }], "x");
+  await rubrics.save(visitor("other"), 2, [NEW], "", "x");
+  const after = await rubrics.save(ME, 3, versions[0]!.criteria, "v1으로 되돌림", "x");
+  expect(after.versions).toHaveLength(4);
+  const known = (list: any[]) => list.map((c) => [c.id, c.group, c.prompt, Boolean(c.startsOff)]);
+  expect(known(after.versions[3]!.criteria)).toEqual(known(STARTER));
+  await expect(rubrics.save({ keyHash: null, isOwner: false }, 4, [NEW], "", "x")).rejects.toMatchObject({ status: 401 });
 });
 
 test("requests are checked before they reach the store", async () => {
@@ -177,7 +194,7 @@ test("requests are checked before they reach the store", async () => {
   const send = async (call: string, args: object, key = OWNER_KEY) => (await handle(new Request("http://x/api/store", { method: "POST", headers: { "X-Creative-Git-Key": key }, body: JSON.stringify({ call, args }) }))).status;
   expect(await send("criteria", {})).toBe(200);
   expect(await send("manage", {})).toBe(200);
-  expect(await send("manage", {}, "someone".padEnd(43, "0"))).toBe(403);
+  expect(await send("manage", {}, "someone".padEnd(43, "0"))).toBe(200);
   expect(await send("projectHistory", { projectId: demo.project.id })).toBe(200);
   expect(await send("saveCommon", { basedOn: 1, criteria: "x", note: "", author: "a" })).toBe(400);
   expect(await send("saveCommon", { basedOn: 1, criteria: [{ ...NEW, requirement: "maybe" }], note: "", author: "a" })).toBe(400);

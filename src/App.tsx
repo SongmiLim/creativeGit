@@ -8,6 +8,7 @@ import { nickname, ownVersions, signOutOwner } from "./store/client";
 import { checkoutTargets, Inspector, type CommitActions } from "./components/Inspector";
 import { Resizer } from "./components/Resizer";
 import { Tooltip } from "./components/Tooltip";
+import { Icon } from "./components/Icon";
 import { RecordsDialog } from "./components/RecordsDialog";
 import { Sidebar } from "./components/Sidebar";
 import { ImageBase } from "./components/ui";
@@ -21,7 +22,7 @@ import { branchesAt, menuPoint, short } from "./util";
 //   #/                       all projects
 //   #/<projectId>            repository
 //   #/<projectId>/<session>  merge workspace
-//   #/<projectId>/rubric     common criteria, for the site owner
+//   #/<projectId>/rubric     common criteria
 const readRoute = () => {
   const [, projectId, sessionId] = location.hash.split("/");
   return { projectId: projectId || null, sessionId: sessionId || null };
@@ -183,10 +184,11 @@ export function App() {
         <RecordsDialog
           projectId={route.projectId}
           sessionId={route.sessionId === "rubric" ? null : route.sessionId}
-          onManage={list?.isOwner && manageFrom ? () => {
+          isOwner={list?.isOwner ?? false}
+          onManage={() => {
             setModal(null);
             go(manageFrom, "rubric");
-          } : null}
+          }}
           onClose={() => setModal(null)}
         />
       )}
@@ -219,9 +221,9 @@ export function App() {
   const brand = <button className="brand" onClick={() => go()} aria-label="모든 프로젝트"><span className="brand-mark" aria-hidden="true">⑂</span>creative<span className="mint">.git</span></button>;
   const me = (
     <>
-    <button className="records-button" onClick={() => setModal({ kind: "records" })} data-tip="작업 기록, 피드백, 기준을 엑셀, JSON, Markdown으로 내려받습니다"><span aria-hidden="true">⚙</span>기록·기준</button>
-    <button className="me" onClick={() => setModal({ kind: "nickname" })} aria-label={`내 닉네임: ${nickname.get()}`} data-tip="닉네임 바꾸기">
-      <span className="ellipsis">{nickname.get()}</span>{list?.isOwner && <span className="tag green">주인</span>}<span aria-hidden="true">✎</span>
+    <button className="small" onClick={() => setModal({ kind: "records" })} data-tip="기준 관리와 내려받기"><Icon name="settings" />관리</button>
+    <button className="small me" onClick={() => setModal({ kind: "nickname" })} aria-label={`내 닉네임: ${nickname.get()}`} data-tip="닉네임 바꾸기">
+      <span className="ellipsis">{nickname.get()}</span>{list?.isOwner && <span className="tag green">주인</span>}<Icon name="edit" />
     </button>
     </>
   );
@@ -381,14 +383,14 @@ export function App() {
         {projectMenu(repo.project).length > 0 && <button className="icon" aria-label="프로젝트 메뉴" onClick={(event) => {
           const { x, y } = menuPoint(event);
           setMenu({ target: { project: repo.project }, x, y });
-        }}>⋯</button>}
+        }}><Icon name="more" /></button>}
         <span className={`tag ${repo.head.branch ? "green" : "warn"}`}>
           {repo.head.branch ?? `브랜치 없음 @ ${short(repo.head.commitId!)}`}
         </span>
         <span className="spacer" />
         {me}
         {!canChange && <button className="primary" onClick={() => go(ownId)}>▶ 내 작업 이어서 하기</button>}
-        {canChange && !route.sessionId && <button className="primary" onClick={actions.importImage}>＋ 이미지 추가하기</button>}
+        {canChange && !route.sessionId && <button className="primary" onClick={actions.importImage}><Icon name="plus" />이미지 추가하기</button>}
       </header>
 
       {route.sessionId === "rubric" ? (

@@ -39,8 +39,8 @@ test("the owner sees everyone's feedback, gets a proposal, and what is accepted 
   await page.reload();
   await page.getByRole("heading", { name: "버전 그래프" }).waitFor();
   await page.screenshot({ path: "test-results/graph-owner.png" });
-  await page.getByRole("button", { name: "기록·기준" }).click();
-  const entry = page.getByRole("button", { name: /공통 기준 관리하기/ });
+  await page.getByRole("button", { name: "관리", exact: true }).click();
+  const entry = page.getByRole("button", { name: /^열기/ });
   await expect(entry).toContainText(/새 피드백 \d+/);
   await page.screenshot({ path: "test-results/records-owner.png" });
   await entry.click();
@@ -81,7 +81,7 @@ test("the owner sees everyone's feedback, gets a proposal, and what is accepted 
 
   await page.goto(`/#/${projectId}/${sessionId}`);
   await page.getByRole("group", { name: "시도 목록" }).getByRole("button").first().click();
-  await page.getByText(/기준 체크 \(관리자\)/).click();
+  await page.getByText(/기준 체크 \d/).click();
   const shape = page.getByRole("group", { name: "기준 체크" }).getByRole("group", { name: "형태 유지" });
   await shape.getByRole("button", { name: "고쳐야 함" }).click();
   await expect(shape.getByRole("button", { name: "고쳐야 함" })).toHaveAttribute("aria-pressed", "true");
@@ -90,17 +90,16 @@ test("the owner sees everyone's feedback, gets a proposal, and what is accepted 
   expect(errors).toEqual([]);
 });
 
-test("anyone downloads each record in three formats; managing stays with the owner", async ({ page, browser }) => {
+test("anyone downloads each record in three formats and can use the criteria page", async ({ page, browser }) => {
   const { projectId, sessionId } = await ownerWith(page, ["=1+1 색이 달라"]);
   const visitor = await (await browser.newContext()).newPage();
   await visitor.goto(`/#/${projectId}/${sessionId}`);
-  const open = visitor.getByRole("button", { name: "기록·기준" });
+  const open = visitor.getByRole("button", { name: "관리", exact: true });
   await open.hover();
-  await expect(visitor.getByRole("tooltip")).toContainText("내려받습니다");
+  await expect(visitor.getByRole("tooltip")).toContainText("내려받기");
   await open.click();
-  const dialog = visitor.getByRole("dialog", { name: "기록과 기준" });
-  await expect(dialog.getByRole("group")).toHaveCount(4);
-  await expect(dialog.getByRole("button", { name: /관리/ })).toHaveCount(0);
+  const dialog = visitor.getByRole("dialog", { name: "관리" });
+  await expect(dialog.getByRole("group")).toHaveCount(5);
   await visitor.screenshot({ path: "test-results/records.png" });
   const save = async (record: string, format: string) => {
     const [file] = await Promise.all([visitor.waitForEvent("download"), dialog.getByRole("group", { name: record }).getByRole("button", { name: format }).click()]);
@@ -115,7 +114,24 @@ test("anyone downloads each record in three formats; managing stays with the own
     }
   }
   expect((await save("모두의 피드백", "엑셀"))[1]).toContain("'=1+1 색이 달라"); // never runs as a formula
-  await dialog.getByRole("button", { name: "닫기" }).click();
+  await dialog.getByRole("button", { name: /^열기/ }).click();
+  await expect(visitor.getByRole("heading", { name: "공통 기준 관리" })).toBeVisible();
+  await expect(visitor.locator(".feedback-list").first()).toContainText("색이 달라");
+  await expect(visitor.getByRole("main")).not.toContainText("그림자는 연하게"); // someone's personal criterion
+  await visitor.screenshot({ path: "test-results/rubric-visitor.png" });
+  // A visitor can use all of it: ask, reject, edit and go back.
+  await visitor.getByRole("button", { name: /기준 제안받기/ }).click();
+  const proposal = visitor.getByRole("form", { name: "AI 제안" });
+  await proposal.getByRole("button", { name: "거절" }).click();
+  await proposal.getByRole("button", { name: "결정 저장하기" }).click();
+  await expect(proposal).toHaveCount(0);
+  await visitor.getByRole("button", { name: "직접 고치기" }).click();
+  await visitor.getByLabel("기준 1 이름").fill("망가진 기준");
+  await visitor.getByRole("button", { name: "새 버전으로 저장하기" }).click();
+  await expect(visitor.getByLabel("지금 기준")).toContainText("망가진 기준");
+  await visitor.getByRole("button", { name: "v1으로 되돌리기" }).click();
+  await expect(visitor.getByLabel("지금 기준")).not.toContainText("망가진 기준");
+  await visitor.goto(`/#/${projectId}/${sessionId}`);
   await visitor.setViewportSize({ width: 390, height: 800 });
   expect(await visitor.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await visitor.screenshot({ path: "test-results/phone.png" });
