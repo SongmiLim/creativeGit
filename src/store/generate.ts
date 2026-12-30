@@ -3,10 +3,10 @@
 import type { BeginRequest, Job, Outcome } from "../../server/store/merges";
 import type { Mode, Session } from "../types";
 import { type Decoder, prepareAsset } from "./assets";
-import { AppError, call, uploadAsset } from "./client";
+import { AppError, call, nickname, uploadAsset } from "./client";
 import type { EngineClient, ImageInput } from "./engineClient";
 
-export type GenerateRequest = Omit<BeginRequest, "attemptId"> & { engine: Mode };
+export type GenerateRequest = Omit<BeginRequest, "attemptId" | "author"> & { engine: Mode };
 
 const STARTED = "creative-git-running"; // attempts this browser started and has not finished
 const lockName = (attemptId: string) => `creative-git-attempt-${attemptId}`;
@@ -46,7 +46,7 @@ export function generate(sessionId: string, { engine, ...request }: GenerateRequ
         remember((list) => (list[attemptId] = sessionId));
         let job: Job;
         try {
-          job = await call("begin", { sessionId, attemptId, ...request });
+          job = await call("begin", { sessionId, attemptId, author: nickname.get(), ...request });
         } catch (error) {
           if ((error as AppError).code !== "offline") remember((list) => delete list[attemptId]); // it never started
           throw error;

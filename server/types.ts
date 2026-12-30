@@ -1,8 +1,8 @@
 // Shapes shared by the server and the screens.
-import type { MergeConfig } from "./config.js";
+import type { Criterion, MergeConfig, ProposalConfig } from "./config.js";
 import type { EvaluationRow } from "./engine.js";
 
-export type { EvaluationRow };
+export type { Criterion, EvaluationRow };
 
 export type Commit = {
   id: string;
@@ -52,14 +52,17 @@ export type RepoState = {
 };
 
 export type Judgment = "agree" | "disagree" | "unsure";
+export type Verdict = EvaluationRow["verdict"];
 export type FeedbackType = "correction" | "preference" | "new_requirement";
 
 export type Feedback = {
   id: string;
-  type: FeedbackType | "judgment";
+  type: FeedbackType | "judgment" | "check"; // judgment: on an AI verdict. check: the person's own verdict on a criterion
   criterionId: string | null;
   judgment: Judgment | null;
+  verdict?: Verdict | null; // check only; null takes it back
   text: string;
+  author?: string; // name typed by the writer; missing on entries from before 2026-12-31
   createdAt: string;
 };
 
@@ -112,6 +115,64 @@ export type Session = {
   updatedAt: string;
   currentBranchProblem: string | null; // why "current branch" is unavailable
   attempts: Attempt[];
+};
+
+// --- evaluation criteria of a project ---
+
+export type RubricVersion = {
+  number: number;
+  criteria: Criterion[];
+  note: string;
+  author: string; // empty for the recommended set
+  byOwner: boolean;
+  proposalId: string | null;
+  createdAt: string; // empty while the recommended set is only shown, not stored
+};
+export type ProposalItem = {
+  label: string;
+  definition: string;
+  requirement: "hard" | "soft";
+  reason: string;
+  replaces: string | null; // id of the criterion it would replace
+  feedbackIds: string[]; // the evidence
+};
+/** Feedback about the same kind of problem, as sorted by the AI. */
+export type FeedbackGroup = { problem: string; feedbackIds: string[]; coveredBy: string | null }; // id of a criterion that catches it
+/** The person's answer to one item. The wording may differ from the proposal. */
+export type Decision = { accepted: boolean; label: string; definition: string; requirement: "hard" | "soft"; reason: string };
+export type Proposal = {
+  id: string;
+  basedOn: number;
+  feedbackIds: string[]; // everything the AI was given
+  groups: FeedbackGroup[];
+  items: ProposalItem[];
+  decisions: Decision[] | null; // null until a person has decided
+  isMock: boolean;
+  model: string | null;
+  config: ProposalConfig | null;
+  actualPrompt: string | null;
+  error: string | null;
+  durationMs: number | null;
+  createdAt: string;
+};
+export type FeedbackEntry = {
+  id: string;
+  type: FeedbackType;
+  text: string;
+  author: string | null;
+  createdAt: string;
+  request: string;
+  failed: string[]; // criteria the person marked as not met on that result
+  sessionId: string;
+  attemptNumber: number;
+  assetId: string | null;
+};
+export type RubricState = {
+  mine: boolean;
+  versions: RubricVersion[]; // oldest first; the last one is in use
+  proposals: Proposal[];
+  feedback: FeedbackEntry[];
+  checks: Record<string, Record<Verdict, number>>; // by criterion id
 };
 
 export type ModeInfo = { workflow: string; inputMaxSide: number; model: string };

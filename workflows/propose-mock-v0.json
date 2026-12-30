@@ -1,0 +1,6 @@
+{
+  "version": "propose-mock-v0",
+  "description": "No AI call: one example proposal that quotes the newest feedback.",
+  "proposer": { "adapter": "mock" },
+  "prompt": "propose-v0"
+}

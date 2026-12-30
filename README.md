@@ -123,6 +123,7 @@ npm run build; npm run e2e        # 실제 브라우저. Microsoft Edge 필요
 
 ## 문서
 
+- 만들어 온 과정: [JOURNEY](docs/JOURNEY.md)
 - 사용법: [USER_GUIDE](docs/USER_GUIDE.md)
 - 구조와 데이터: [ARCHITECTURE](docs/ARCHITECTURE.md), [DATA_MODEL](docs/DATA_MODEL.md), [STORAGE_DESIGN](docs/STORAGE_DESIGN.md)
 - 실험: [EXPERIMENTS](docs/EXPERIMENTS.md), [POC_PLAN](docs/POC_PLAN.md)

@@ -1,5 +1,5 @@
 import { MAX_MB } from "./store/assets";
-import type { RepoState } from "./types";
+import type { RepoState, RubricState } from "./types";
 
 export const SESSION_LABEL = { draft: "작성 중", running: "만드는 중", review: "확인할 차례", error: "오류", approved: "완료", cancelled: "그만둠" };
 export const short = (id: string) => id.slice(0, 7);
@@ -29,3 +29,10 @@ export function unusedName(repo: RepoState, name: string): string {
   for (let i = 2; taken.has(candidate); i++) candidate = `${name}-${i}`;
   return candidate;
 }
+
+export const ENOUGH_FEEDBACK = 5; // when to suggest asking for proposals
+/** Feedback no successful request for proposals has covered yet. */
+export const newFeedback = ({ feedback, proposals }: RubricState) => {
+  const seen = new Set(proposals.filter((p) => !p.error).flatMap((p) => p.feedbackIds));
+  return feedback.filter((f) => !seen.has(f.id));
+};

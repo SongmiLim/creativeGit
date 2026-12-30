@@ -11,9 +11,9 @@ import { installSamples } from "./server/store/samples";
  * in a database of their own in .local/, never in the real one, even if .env names it.
  */
 function localApi(env: Record<string, string | undefined>): Plugin {
-  const { status, merge, evaluate } = createHandlers({ env });
+  const { status, merge, evaluate, propose } = createHandlers({ env });
   const routes: Record<string, (request: Request) => Promise<Response>> = {
-    "GET /api/status": status, "POST /api/merge": merge, "POST /api/evaluate": evaluate,
+    "GET /api/status": status, "POST /api/merge": merge, "POST /api/evaluate": evaluate, "POST /api/propose": propose,
   };
   const openStore = async () => {
     const { localDatabase, localImages } = await import("./server/store/local"); // not needed to build the site

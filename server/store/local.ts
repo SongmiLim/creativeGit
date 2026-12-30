@@ -5,18 +5,19 @@ import { dirname, join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import type { Database } from "./db.js";
 import type { ImageStore } from "./images.js";
+import { installSchema } from "./schema.js";
 
 /** `folder` keeps the data between runs; without it everything stays in memory. */
 export async function localDatabase(folder?: string): Promise<Database> {
   if (folder) mkdirSync(folder, { recursive: true });
   const pg = await PGlite.create(folder ? join(folder, "db") : undefined);
-  const { rows } = await pg.query<{ found: boolean }>("select to_regclass('public.creators') is not null as found");
-  if (!rows[0]!.found) await pg.exec(readFileSync("server/store/schema.sql", "utf8"));
-  return {
+  const db: Database = {
     transaction: (work) => pg.transaction((tx) => work({ query: async (text, params = []) => (await tx.query(text, params)).rows as any[] })),
     script: async (text) => void (await pg.transaction((tx) => tx.exec(text))),
     close: () => pg.close(),
   };
+  await installSchema(db);
+  return db;
 }
 
 const PREFIX = "/api/local-images";

@@ -1,15 +1,17 @@
 // Request handlers for /api. Standard Request/Response, used by Vercel (api/*.ts) and by the local
 // Vite server (vite.config.ts).
 import { cloudflareGenerator } from "./adapters/cloudflare.js";
+import { cloudflareProposer } from "./adapters/cloudflareText.js";
 import { mockAdapters } from "./adapters/mock.js";
-import { loadConfig } from "./config.js";
+import { type Criterion, loadConfig, loadProposalConfig } from "./config.js";
 import { type Adapters, checkAdapters, type InputImage, type MergeRequest, type Plan, runEvaluation, runMerge } from "./engine.js";
-import { badRequest, ServerError } from "./errors.js";
+import { badRequest, configError, ServerError } from "./errors.js";
 import { MemoryLimiter, type UsageLimiter } from "./limits.js";
+import { type ProposalInput, type Proposer, runProposal } from "./propose.js";
 
 type Env = Record<string, string | undefined>;
 export type Mode = "mock" | "live";
-type Options = { root?: string; env?: Env; adapters?: Partial<Adapters>; limiter?: UsageLimiter; mockDelayMs?: number };
+type Options = { root?: string; env?: Env; adapters?: Partial<Adapters>; proposers?: Record<string, Proposer>; limiter?: UsageLimiter; mockDelayMs?: number };
 
 const MAX_TEXT = 4000;
 const MAX_BODY = 4_000_000; // Vercel rejects bodies and responses above 4.5 MB
@@ -20,7 +22,7 @@ function limit(env: Env, name: string, fallback: number): number {
   return Number.isInteger(value) && value >= 0 ? value : fallback;
 }
 
-export function createHandlers({ root = process.cwd(), env = process.env, adapters: extra, limiter, mockDelayMs = 900 }: Options = {}) {
+export function createHandlers({ root = process.cwd(), env = process.env, adapters: extra, proposers: extraProposers, limiter, mockDelayMs = 900 }: Options = {}) {
   // Register adapters here. Workflow files choose among them by name.
   const mock = mockAdapters(root, mockDelayMs);
   const { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: token } = env;
@@ -29,14 +31,20 @@ export function createHandlers({ root = process.cwd(), env = process.env, adapte
     generator: { mock: mock.generator, ...(account && token && { cloudflare: cloudflareGenerator(account, token) }), ...extra?.generator },
     evaluator: { mock: mock.evaluator, ...extra?.evaluator },
   };
+  const proposers: Record<string, Proposer> = { mock: mock.proposer, ...(account && token && { cloudflare: cloudflareProposer(account, token) }), ...extraProposers };
+  const proposals: Record<Mode, string> = { mock: "propose-mock-v0", live: "propose-v0" };
   const workflows: Record<Mode, string> = { mock: "mock-v0", live: env.CREATIVE_GIT_LIVE_WORKFLOW || "baseline-v0" };
   const dailyTotal = limit(env, "AI_DAILY_LIMIT", 60);
   const usage = limiter ?? new MemoryLimiter(dailyTotal, limit(env, "AI_DAILY_LIMIT_PER_VISITOR", 10));
   const liveEnabled = dailyTotal > 0 && Boolean((account && token) || extra?.generator);
 
-  const config = (mode: unknown) => {
+  const checkMode = (mode: unknown): Mode => {
     if (mode !== "mock" && mode !== "live") throw badRequest("Unknown mode.");
     if (mode === "live" && !liveEnabled) throw new ServerError(503, "live_unavailable", "지금은 이 사이트에서 AI를 쓸 수 없습니다. 페이지를 새로고침해 주세요.");
+    return mode;
+  };
+  const config = (raw: unknown) => {
+    const mode = checkMode(raw);
     const loaded = loadConfig(root, workflows[mode]);
     checkAdapters(adapters, loaded);
     return loaded;
@@ -79,6 +87,17 @@ export function createHandlers({ root = process.cwd(), env = process.env, adapte
       const plan = fields.plan && typeof fields.plan === "object" ? (fields.plan as Plan) : null;
       const evaluation = await runEvaluation(adapters, settings, mergeRequest, candidate, plan);
       return { rubricVersion: settings.rubric!.version, evaluatorModel: evaluation.model, isMock: evaluation.isMock, rows: evaluation.rows };
+    }),
+
+    /** Proposes evaluation criteria from written feedback. Nothing is changed: a person decides. */
+    propose: route(async (request) => {
+      const fields = await readJson(request);
+      const mode = checkMode(fields.mode);
+      const input = parseProposal(fields);
+      const settings = loadProposalConfig(root, proposals[mode]);
+      const { adapter } = settings.proposer;
+      if (!Object.hasOwn(proposers, adapter)) throw configError(`No proposer adapter is named "${adapter}"`);
+      return { ...(await runProposal(proposers[adapter]!, settings, input, async () => mode === "live" ? takeCall(request) : undefined)), config: settings };
     }),
   };
 }
@@ -124,6 +143,30 @@ async function readForm(request: Request): Promise<{ fields: Fields; images: Inp
     }),
   );
   return { fields, images };
+}
+
+async function readJson(request: Request): Promise<Fields> {
+  const text = await request.text();
+  if (text.length > 200_000) throw new ServerError(413, "too_large", "The request is too large.");
+  try {
+    const fields = JSON.parse(text);
+    if (fields && typeof fields === "object") return fields;
+  } catch {
+    // refused below
+  }
+  throw badRequest("The request is not valid.");
+}
+
+function parseProposal({ criteria, feedback, rejected = [] }: Fields): ProposalInput {
+  const isText = (v: unknown, max: number) => typeof v === "string" && v.length <= max;
+  const texts = (v: unknown, count: number, max: number) => Array.isArray(v) && v.length <= count && v.every((t) => isText(t, max));
+  const ok =
+    Array.isArray(criteria) && criteria.length <= 20 && criteria.every((c) => isText(c?.id, 200) && isText(c.label, 60) && isText(c.definition, 300) && ["hard", "soft"].includes(c.requirement)) &&
+    Array.isArray(feedback) && feedback.length <= 60 && texts(rejected, 50, 400) &&
+    feedback.every((f) => isText(f?.id, 200) && ["correction", "preference", "new_requirement"].includes(f.type) && isText(f.text, 600) && isText(f.request, 600) && texts(f.failed, 20, 200));
+  if (!ok) throw badRequest("The request is not valid.");
+  if (!(feedback as unknown[]).length) throw badRequest("먼저 결과에 피드백을 남겨 주세요.");
+  return { criteria: criteria as Criterion[], feedback: feedback as ProposalInput["feedback"], rejected: rejected as string[] };
 }
 
 function parseRequest(fields: Fields, images: InputImage[], maxSide: number): MergeRequest {

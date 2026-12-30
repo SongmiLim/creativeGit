@@ -1,10 +1,11 @@
 // The one object the screens use. Projects live on the server; generate() runs the AI steps from this tab.
-import type { Judgment, ProjectList, RepoState, Session } from "./types";
+import type { Criterion, Decision, Judgment, Mode, ProjectList, RepoState, RubricState, Session, Verdict } from "./types";
 import { decodeInBrowser, prepareAsset } from "./store/assets";
 import { call, nickname, uploadAsset } from "./store/client";
 import { engineClient } from "./store/engineClient";
 import { generate, type GenerateRequest, recover } from "./store/generate";
 import { localProjects, moveToServer } from "./store/local";
+import { propose } from "./store/propose";
 import { sessionMarkdown } from "./store/runlog";
 
 export type { GenerateRequest };
@@ -59,6 +60,14 @@ export const api = {
   saveNote: (sessionId: string, attemptId: string, note: string): Promise<Session> => call("saveNote", { sessionId, attemptId, note }),
   cancelAttempt: (sessionId: string, attemptId: string): Promise<Session> => call("cancelAttempt", { sessionId, attemptId }),
   judge: (sessionId: string, attemptId: string, criterionId: string, judgment: Judgment | null): Promise<Session> => call("judge", { sessionId, attemptId, criterionId, judgment }),
+  check: (sessionId: string, attemptId: string, criterionId: string, verdict: Verdict | null): Promise<Session> => call("check", { sessionId, attemptId, criterionId, verdict }),
+
+  rubric: (projectId: string): Promise<RubricState> => call("rubric", { projectId }),
+  saveRubric: (projectId: string, basedOn: number, criteria: (Omit<Criterion, "id"> & { id?: string })[], note: string): Promise<RubricState> =>
+    call("saveRubric", { projectId, basedOn, criteria, note, author: nickname.get() }),
+  propose: (projectId: string, mode: Mode, state: RubricState) => propose(projectId, mode, state),
+  decideProposal: (projectId: string, proposalId: string, decisions: Decision[]): Promise<RubricState> => call("decideProposal", { projectId, proposalId, decisions, author: nickname.get() }),
+
   approve: (sessionId: string, attemptId: string, message: string, newBranch: string | null): Promise<Session> =>
     call("approve", { sessionId, attemptId, message, author: nickname.get(), newBranch }),
 };
@@ -81,6 +90,6 @@ export async function exportSession(id: string, format: "json" | "md") {
 
 export async function exportProject(id: string) {
   const state = await api.project(id, true); // the log keeps archived work
-  const sessions = await Promise.all(state.sessions.map((s) => api.session(s.id)));
-  download(`creative-git-project-${id.slice(0, 7)}.json`, json({ ...state, sessions }), "application/json");
+  const [rubric, ...sessions] = await Promise.all([api.rubric(id), ...state.sessions.map((s) => api.session(s.id))] as const);
+  download(`creative-git-project-${id.slice(0, 7)}.json`, json({ ...state, sessions, rubric }), "application/json");
 }

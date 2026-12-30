@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DEMO_PAIR } from "../demoPair.js";
 import type { EvaluationRow, Evaluator, ImageGenerator } from "../engine.js";
+import type { Proposer } from "../propose.js";
 import { stepError } from "../errors.js";
 
 const CANDIDATES = ["c1", "c2", "c3"] as const;
@@ -30,7 +31,7 @@ const EXAMPLES: Record<Candidate, Record<string, Example>> = {
   },
 };
 
-export function mockAdapters(root: string, delayMs: number): { generator: ImageGenerator; evaluator: Evaluator } {
+export function mockAdapters(root: string, delayMs: number): { generator: ImageGenerator; evaluator: Evaluator; proposer: Proposer } {
   const image = (name: Candidate) => readFileSync(join(root, "server/mock-images", `${name}.jpg`));
   const sha256 = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
   return {
@@ -38,10 +39,21 @@ export function mockAdapters(root: string, delayMs: number): { generator: ImageG
       async generate(_prompt, request) {
         await new Promise((resolve) => setTimeout(resolve, delayMs));
         if (request.images[0]?.assetId !== DEMO_PAIR[0] || request.images[1]?.assetId !== DEMO_PAIR[1]) {
-          throw stepError("이 이미지 쌍에는 준비된 데모 이미지가 없습니다. Import candidate image로 다른 도구의 결과를 넣어 이어갈 수 있습니다.", "mock_unavailable");
+          throw stepError("이 이미지 쌍에는 준비된 데모 이미지가 없습니다. 다른 이미지 가져오기로 다른 도구의 결과를 넣어 이어갈 수 있습니다.", "mock_unavailable");
         }
         const name = CANDIDATES[Math.min(request.sequence, CANDIDATES.length - 1)]!;
         return { data: image(name), model: "mock-generator", isMock: true, seed: null, cost: 0 };
+      },
+    },
+    proposer: {
+      // Always the same example. It quotes the newest feedback, but nothing has read it.
+      async propose(prompt) {
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        const all = [...prompt.matchAll(/^(F\d+) \[/gm)].map((match) => match[1]);
+        return {
+          model: "mock-proposer", isMock: true,
+          value: { groups: [{ problem: "예시 묶음", feedback: all, covered_by: "" }], proposals: [{ label: "빛 방향 유지", definition: "빛이 들어오는 방향이 그대로인가?", requirement: "soft", reason: "화면 확인용 예시입니다. AI가 피드백을 읽고 만든 제안이 아닙니다.", replaces: "", feedback: all.slice(-1) }] },
+        };
       },
     },
     evaluator: {
