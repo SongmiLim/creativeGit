@@ -2,6 +2,7 @@
   "version": "always-v0",
   "description": "Asked in every AI check, in front of the criteria that were sent with the generation. [제안] Written by the coding agent.",
   "criteria": [
-    {"id":"request_met","label":"요청과 피드백 반영","definition":"요청문과 사람이 남긴 피드백에서 부탁한 것이 모두 결과에 보이는가?","requirement":"hard"}
+    {"id":"request_met","label":"요청과 피드백 반영","definition":"요청문과 사람이 남긴 피드백에서 부탁한 것이 모두 결과에 보이는가?","requirement":"hard"},
+    {"id":"source_kept","label":"가져온 것이 원래 모습 그대로","definition":"다른 이미지에서 가져온 물건이 그 이미지에서와 똑같은가? 바라보는 방향과 각도, 모양, 색, 딸린 부품과 쿠션의 개수를 하나씩 비교한다. 조금이라도 다르면 1점 이하다. 놓인 자리와 크기는 달라도 된다. 색, 재질, 조명 분위기만 가져오는 요청이면 해당 없음이다.","requirement":"hard"}
   ]
 }

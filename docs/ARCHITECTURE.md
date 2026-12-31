@@ -76,7 +76,7 @@ generate.ts: merge ─▶ 이미지 저장 ─▶ evaluate ─▶ store.advance 
 
 ### 바꾸는 방법
 
-- **지시문:** `prompts/baseline-v2`를 복사해 새 이름으로 만들고 workflow에서 가리킨다. `{{intent}}`, `{{feedback}}`, `{{plan}}`, `{{base}}`(바탕 설명), `{{first}}`와 `{{second}}`(0번과 1번 이미지의 A/B 이름), `{{criteria}}`(켜 둔 기준. `criteria.md`가 있을 때만)를 쓸 수 있다. `base-edit.md`가 없는 예전 지시문은 A 바탕만 지원하며, 다른 바탕을 고르면 이미지를 잘못 부르는 대신 오류를 낸다.
+- **지시문:** `prompts/baseline-v3`를 복사해 새 이름으로 만들고 workflow에서 가리킨다. `{{intent}}`, `{{feedback}}`, `{{plan}}`, `{{base}}`(바탕 설명), `{{first}}`와 `{{second}}`(0번과 1번 이미지의 A/B 이름), `{{criteria}}`(켜 둔 기준. `criteria.md`가 있을 때만)를 쓸 수 있다. `base-edit.md`가 없는 예전 지시문은 A 바탕만 지원하며, 다른 바탕을 고르면 이미지를 잘못 부르는 대신 오류를 낸다.
 - **모델:** `generate` 메서드가 있는 객체를 `server/adapters/`에 만들고 `createHandlers`에 등록한 뒤, workflow의 `adapter`에 이름을 적는다. 사용자에게 보여 줄 실패는 `stepError`로 던진다. 다른 예외의 내용은 서버 로그에만 남는다.
 - **호출 제한:** 정확한 집계가 필요하면 `UsageLimiter`를 공유 저장소로 구현해 `createHandlers`에 넘긴다.
 

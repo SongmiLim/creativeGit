@@ -26,9 +26,10 @@ test("answers become rows; unknown ids, scores and skipped questions never count
 
 test("a hard criterion at 0 fails whatever the total; what cannot be judged is left out", () => {
   expect(grade(evaluation(2, 2), { passPercent: 80 })).toEqual({ percent: 100, failed: [], passed: true });
-  expect(grade(evaluation(2, 0), { passPercent: 50 })).toEqual({ percent: 50, failed: [], passed: true }); // soft
-  expect(grade(evaluation(0, 2), { passPercent: 50 })).toEqual({ percent: 50, failed: ["request_met"], passed: false });
-  expect(grade(evaluation(2, 1), { passPercent: 80 })).toMatchObject({ percent: 75, passed: false });
+  expect(grade(evaluation(2, 0), { passPercent: 50 })).toEqual({ percent: 66, failed: [], passed: true }); // soft
+  expect(grade(evaluation(0, 2), { passPercent: 30 })).toEqual({ percent: 33, failed: ["request_met"], passed: false });
+  expect(grade(evaluation(2, 1), { passPercent: 95 })).toMatchObject({ percent: 83, passed: false });
+  expect(grade(evaluation(1, 2), { passPercent: 95 })).toMatchObject({ percent: 66, passed: false }); // hard counts double
   expect(grade(evaluation(2, -1), { passPercent: 80 })).toMatchObject({ percent: 100, passed: true });
   expect(grade({ ...evaluation(2, 2), rows: [] }, { passPercent: 80 })).toBeNull();
 });
@@ -81,15 +82,15 @@ test("the live workflow asks its own question first, then the criteria that were
     return server.evaluate(new Request("http://x/api/evaluate", { method: "POST", body: form }));
   };
   const body: any = await (await post({})).json();
-  expect(body).toMatchObject({ rubricVersion: "always-v0", evaluatorModel: "fake", criteria: [{ id: "request_met" }, { id: "shadow" }] });
+  expect(body).toMatchObject({ rubricVersion: "always-v0", evaluatorModel: "fake", criteria: [{ id: "request_met" }, { id: "source_kept" }, { id: "shadow" }] });
   const [prompt, sent] = evaluate.mock.calls[0]!;
   expect(sent.map((i) => i.role)).toEqual(["A", "B", "candidate"]);
   expect(prompt).toContain('"{{criteria}} \\"quoted\\""');
   expect(prompt).toContain("B was the starting picture");
   expect(prompt).toContain('- "더 붉게"');
-  expect(prompt).toContain("C2. 그림자가 맞는가?");
+  expect(prompt).toContain("C3. 그림자가 맞는가?");
   await post({ base: "mix", images: ["A", "B", "candidate"].map((role) => ({ role, assetId: role })), feedback: [] });
-  expect(evaluate.mock.calls[1]![0]).toContain("combines features of both");
+  expect(evaluate.mock.calls[1]![0]).toContain("RESULT blends both pictures");
   expect(evaluate.mock.calls[1]![0]).not.toContain("notes about earlier results");
   expect((await post({ questions: "x" })).status).toBe(400);
   expect((await post({})).status).toBe(200);

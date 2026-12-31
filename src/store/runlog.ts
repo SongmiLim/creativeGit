@@ -17,6 +17,7 @@ const sent = (a: Attempt) => ((a.parameters?.criteria ?? []) as UsedCriterion[])
 const percent = (a: Attempt) => (a.evaluation && a.config?.workflow.loop ? (grade(a.evaluation, a.config.workflow.loop)?.percent ?? "") : "");
 const notes = (a: Attempt) => ((a.parameters?.notes ?? []) as Note[]).map((n) => n.text);
 const mode = (a: Attempt) => (a.parameters?.auto ? "AI가 다시" : MODE[a.mode]);
+const way = (a: Attempt) => (!a.parameters?.base ? "" : a.parameters.base === "mix" ? "어우러지게 섞기" : `그대로 합치기${a.parameters.base === "B" ? " (B에서 시작)" : ""}`);
 const written = (a: Attempt) => a.feedback.filter((f) => f.type !== "check" && f.type !== "judgment").map((f) => f.text);
 
 /** For Excel. The BOM keeps Korean readable. */
@@ -48,9 +49,9 @@ export const criteriaTable = (criteria: Criterion[]): Table => ({
 
 /** One row per attempt. */
 export const attemptTable = (sessions: Session[]): Table => ({
-  head: ["A", "B", "결과 번호", "날짜", "방법", "상태", "바탕", "요청문", "보낸 기준", "AI가 고치라고 한 점", "AI 점수", "AI가 찾은 문제", "이 결과에 남긴 피드백", "만든 것", "걸린 시간(초)", "결정한 결과", "오류"],
+  head: ["A", "B", "결과 번호", "날짜", "방법", "상태", "합치는 방법", "요청문", "보낸 기준", "AI가 고치라고 한 점", "AI 점수", "AI가 찾은 문제", "이 결과에 남긴 피드백", "만든 것", "걸린 시간(초)", "결정한 결과", "오류"],
   rows: sessions.flatMap((s) => s.attempts.map((a) => [
-    s.base.message, s.incoming.message, a.number, formatDate(a.createdAt), mode(a), STATUS[a.status], a.parameters?.base, a.userIntent, sent(a), notes(a).join("\n"), percent(a),
+    s.base.message, s.incoming.message, a.number, formatDate(a.createdAt), mode(a), STATUS[a.status], way(a), a.userIntent, sent(a), notes(a).join("\n"), percent(a),
     (a.evaluation?.rows ?? []).filter((r) => r.verdict === "needs_revision").map((r) => r.evidence).join("\n"),
     written(a).join("\n"), source(a), a.durationMs === null ? "" : (a.durationMs / 1000).toFixed(1), s.status === "approved" && s.selectedAttemptId === a.id ? "예" : "", a.error,
   ])),
@@ -68,7 +69,7 @@ export function sessionMarkdown(s: Session): string {
   const number = (id: string) => s.attempts.find((a) => a.id === id)?.number;
   for (const a of s.attempts) {
     out.push(`## ${a.number}번 결과 (${mode(a)}, ${STATUS[a.status]})`, "", `- 만든 것: ${source(a)}`);
-    if (a.parameters?.base) out.push(`- 바탕: ${a.parameters.base === "mix" ? "둘을 섞기" : a.parameters.base}`);
+    if (a.parameters?.base) out.push(`- 합치는 방법: ${way(a)}`);
     if (sent(a)) out.push(`- 보낸 기준: ${sent(a)}`);
     if (notes(a).length) out.push(`- AI가 고치라고 한 점: ${notes(a).join(" / ")}`);
     if (a.parentAttemptId) out.push(`- ${number(a.parentAttemptId)}번 결과에서 이어서 고침`);

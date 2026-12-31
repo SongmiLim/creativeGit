@@ -52,15 +52,16 @@ const MODE_LABEL = { initial: "만들기", regenerate: "다시 만들기", revis
 const ATTEMPT_LABEL = { running: "만드는 중", succeeded: "완료", failed: "실패", cancelled: "취소됨" };
 const STATUS_TAG = { draft: "", running: "warn", review: "warn", error: "red", approved: "green", cancelled: "" };
 
-const BASES: { value: Base; label: string; hint: string }[] = [
-  { value: "A", label: "A에서 바꾸기", hint: "A를 그대로 두고 요청한 것만 바꿉니다." },
-  { value: "B", label: "B에서 바꾸기", hint: "B를 그대로 두고 요청한 것만 바꿉니다." },
-  { value: "mix", label: "둘을 섞기", hint: "두 이미지의 특징을 섞어 새로 만듭니다." },
+/** The two ways to merge. Base "B" is no longer offered, but attempts made from it can still be repeated. */
+const WAYS = [
+  { mix: false, label: "그대로 합치기", hint: "원본의 모양과 색을 지키며 한 장에 담습니다. 예: 방에 의자 넣기" },
+  { mix: true, label: "어우러지게 섞기", hint: "빛과 색이 서로 어울리게 바뀔 수 있습니다. 예: 방에 밤 조명 입히기" },
 ];
+const BASE_TEXT: Record<Base, string> = { A: WAYS[0]!.label, B: `${WAYS[0]!.label} (B에서 시작)`, mix: WAYS[1]!.label };
 const EXAMPLES: Record<Base, string[]> = {
-  A: ["B의 색과 재질을 입혀 줘", "B에 있는 물건을 넣어 줘", "B의 배경으로 바꿔 줘"],
-  B: ["A의 색과 재질을 입혀 줘", "A에 있는 물건을 넣어 줘", "A의 배경으로 바꿔 줘"],
-  mix: ["A의 형태와 B의 색을 섞어 줘", "B의 형태와 A의 색을 섞어 줘"],
+  A: ["B에 있는 물건을 넣어 줘", "배경만 B로 바꿔 줘"],
+  B: ["A에 있는 물건을 넣어 줘", "배경만 A로 바꿔 줘"],
+  mix: ["B의 조명 분위기로 바꿔 줘", "B의 색과 재질을 입혀 줘", "A의 형태와 B의 색을 섞어 줘"],
 };
 const autoOf = (a: Attempt) => a.parameters?.auto as Auto | undefined;
 const labelOf = (a: Attempt) => (autoOf(a) ? "AI가 다시" : MODE_LABEL[a.mode]);
@@ -203,8 +204,6 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
       <div className="row">
         <span className={`tag ${role === "A" ? "green" : "violet"}`}>{role}</span>
         <b className="ellipsis" data-tip={`${commit.message} (${short(commit.id)})`}>{commit.message}</b>
-        <span className="spacer" />
-        {base === role && <span className="tag">바탕</span>}
       </div>
       <button className="image-button" aria-label={`${role} 크게 보기`} onClick={() => setZoomed({ assetId: commit.assetId, title: `${role} · ${commit.message}` })}>
         <Thumb assetId={commit.assetId} alt={`${role}: ${commit.message}`} className="preview" />
@@ -229,12 +228,12 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
           {source("B", session.incoming)}
         </div>
         {!readOnly && (
-          <div role="group" aria-labelledby="base-title" className="bases">
-            <b id="base-title">무엇을 바탕으로 할까요?</b>
-            <div className="segmented">
-              {BASES.map(({ value, label, hint }) => <button key={value} data-tip={hint} className="small" aria-pressed={base === value} disabled={busy} onClick={() => setBase(value)}>{label}</button>)}
-            </div>
-            <p className="hint">{BASES.find((b) => b.value === base)!.hint}</p>
+          <div role="group" aria-label="합치는 방법" className="ways">
+            {WAYS.map(({ mix, label, hint }) => (
+              <button key={label} aria-pressed={(base === "mix") === mix} disabled={busy} onClick={() => (base === "mix") !== mix && setBase(mix ? "mix" : "A")}>
+                <b>{label}</b><span>{hint}</span>
+              </button>
+            ))}
           </div>
         )}
         <label>
@@ -261,9 +260,9 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
                 onRemove={(id) => api.removePersonal(id).then(setCriteria, onError)} />
             )}
             {loop && (
-              <label className="check" data-tip={`켜 둔 기준마다 0~2점을 매깁니다. 꼭 지킬 기준이 0점이거나 전체가 ${loop.passPercent}점보다 낮으면, 이유를 붙여 최대 ${loop.maxRetries}번 다시 만듭니다`}>
+              <label className="check" data-tip={`${loop.passPercent}점이 될 때까지, 부족한 점을 알려 주며 최대 ${loop.maxRetries}번 다시 만듭니다. 중간에 멈출 수 있습니다`}>
                 <input type="checkbox" checked={checks} disabled={busy} onChange={(e) => { aiCheck.save(e.target.checked); setChecks(e.target.checked); }} />
-                AI가 먼저 확인하고, 부족하면 다시 만들기
+                AI가 먼저 확인하고, {loop.passPercent}점이 될 때까지 다시 만들기
               </label>
             )}
             <button className={setup ? "primary make" : ""} data-tip={setup ? undefined : "지금까지의 피드백은 빼고, 요청문과 켜 둔 기준만으로 만듭니다"} disabled={busy || !ready || !intent.value.trim()} onClick={() => start({ mode: "initial" })}>✧ {setup ? "만들기" : "피드백 없이 새로 만들기"}</button>
@@ -329,7 +328,7 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
                 <b>{view.assetId ? "AI가 결과를 확인하는 중…" : autoOf(view) ? "부족한 점을 고쳐 다시 만드는 중…" : `${view.number}번 결과를 만드는 중…`}</b>
                 {rounds.filter(isWaiting).map((a) => <p key={a.id}>{a.number}번은 {gradeOf(a)?.percent}점이라 되돌렸습니다.</p>)}
                 {canEdit && <p>이 탭을 닫지 마세요. 그동안 버전 그래프를 봐도 됩니다.</p>}
-                {canEdit && <button disabled={pending} onClick={() => act(() => api.cancelAttempt(session.id, view.id))}>취소</button>}
+                {canEdit && <button disabled={pending} onClick={() => act(() => api.cancelAttempt(session.id, view.id), rounds.some(isWaiting))}>{rounds.some(isWaiting) ? "그만하고 가장 나은 결과 보기" : "취소"}</button>}
               </div>
             </div>
           )}
@@ -461,7 +460,7 @@ function AttemptRecord({ attempt: a, numberOf, session }: { attempt: Attempt; nu
       <dl>
         <dt>요청문</dt>
         <dd>{a.userIntent || "—"}</dd>
-        {a.mode !== "import" && <><dt>바탕</dt><dd>{a.parentAttemptId ? `${numberOf(a.parentAttemptId)}번 결과에서 이어서` : BASES.find((b) => b.value === baseOf(a))!.label}</dd></>}
+        {a.mode !== "import" && <><dt>방법</dt><dd>{a.parentAttemptId ? `${numberOf(a.parentAttemptId)}번 결과에서 이어서` : BASE_TEXT[baseOf(a)]}</dd></>}
         {a.repeatedAttemptId && <><dt>반복</dt><dd>{numberOf(a.repeatedAttemptId)}번과 같은 조건</dd></>}
         {criteria.length > 0 && <><dt>기준 {criteria.length}개</dt><dd>{criteria.map((c) => c.label).join(", ")}</dd></>}
         {notes.length > 0 && <><dt>AI가 고치라고 한 점</dt><dd>{notes.map((n) => n.text).join("\n")}</dd></>}

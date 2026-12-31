@@ -59,13 +59,13 @@ test("below the bar the next try starts from the originals with the reasons, and
   expect(s.attempts.map((a) => a.parameters?.auto)).toEqual([undefined, { first: s.attempts[0]!.id, round: 1 }, { first: s.attempts[0]!.id, round: 2 }]);
 });
 
-test("it stops after two retries, or as soon as a try is no better, and shows the best", async () => {
+test("a worse try does not end the loop, the limit does, and the best one is shown", async () => {
   const { begin, loop, detail } = await start();
   await loop(await begin(), [[0, 0], [0, 1], [1, 1]]);
   expect(shown(await detail())).toBe(3);
-  await loop(await begin(), [[1, 1], [0, 1]]); // worse
+  await loop(await begin(), [[1, 1], [0, 1], [0, 0]]);
   expect(shown(await detail())).toBe(4);
-  expect((await detail()).attempts).toHaveLength(5);
+  expect((await detail()).attempts).toHaveLength(6);
 });
 
 test("a failed check or a failed retry still leaves the person with an image", async () => {
@@ -101,6 +101,16 @@ test("cancelling ends the loop, and only the creator can move it on, once", asyn
   expect(await merges.advance(ME, id, first, { evaluation: check(0, 0) }, newId())).toEqual({ job: null });
   await expect(merges.advance(ME, id, first, { evaluation: check(0, 0) }, newId())).rejects.toMatchObject({ code: "already_finished" });
   expect((await detail()).attempts).toMatchObject([{ status: "cancelled", evaluation: { evaluatorModel: "judge" } }]);
+});
+
+test("stopping a retry shows the best image so far", async () => {
+  const { merges, begin, image, id, detail } = await start();
+  const first = await begin();
+  await image(first);
+  const retry = newId();
+  await merges.advance(ME, id, first, { evaluation: check(1, 1) }, retry);
+  await merges.cancelAttempt(ME, id, retry);
+  expect(await detail()).toMatchObject({ status: "review", selectedAttemptId: first });
 });
 
 test("the person's feedback stays with every retry, repeating keeps the notes, and AI rows can be judged", async () => {

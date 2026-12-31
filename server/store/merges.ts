@@ -244,7 +244,7 @@ export class Merges {
   /**
    * Stores the AI check of an image and ends its attempt. If the image is below the bar, the next try
    * starts in the same step, from the same images, with the reasons as notes. The loop stops when an
-   * image passes, after `maxRetries`, or when a try was no better than those before. Nothing is approved here.
+   * image passes or after `maxRetries`; a worse try does not end it, since results vary by chance. Nothing is approved here.
    */
   async advance(who: Visitor, sessionId: string, attemptId: string, outcome: Pick<Outcome, "evaluation" | "error" | "durationMs">, nextAttemptId: string): Promise<{ job: Job | null }> {
     const job = await this.db.transaction(async (tx) => {
@@ -259,16 +259,15 @@ export class Merges {
       const loop = done.config?.workflow.loop;
       const result = gradeOf(done);
       const { first, round } = autoOf(done) ?? { first: attemptId, round: 0 };
-      const earlier = roundsOf(attempts, done).filter((a) => a.id !== attemptId).map((a) => gradeOf(a)?.percent ?? 0);
       const notes = done.evaluation ? notesFrom(done.evaluation, notesOf(done)) : [];
-      const again = loop && result && !result.passed && round < loop.maxRetries && notes.length && earlier.every((percent) => percent < result.percent) && attempts.length < MAX_ATTEMPTS;
+      const again = loop && result && !result.passed && round < loop.maxRetries && attempts.length < MAX_ATTEMPTS;
       if (!again) {
         await this.settle(tx, sessionId, attemptId);
         return null;
       }
       const { userIntent, parentAttemptId, usedFeedbackIds, inputAssetIds } = done;
       const { base = "A", criteria = [] } = done.parameters ?? {};
-      return this.run(tx, session, { id: nextAttemptId, mode: "revise", userIntent, parentAttemptId, usedFeedbackIds, inputAssetIds, parameters: { base, criteria, notes, auto: { first, round: round + 1 } } });
+      return this.run(tx, session, { id: nextAttemptId, mode: "revise", userIntent, parentAttemptId, usedFeedbackIds, inputAssetIds, parameters: { base, criteria, ...(notes.length && { notes }), auto: { first, round: round + 1 } } });
     });
     return { job: job && { ...job, session: await this.detail(who, sessionId) } };
   }
@@ -321,8 +320,10 @@ export class Merges {
       await editSession(tx, who, sessionId);
       if ((await getAttempt(tx, sessionId, attemptId)).status !== "running") throw refuse("not_running", "이미 끝난 시도입니다.");
       await putAttempt(tx, attemptId, { status: "cancelled" });
-      const hasCandidate = (await attemptsOf(tx, sessionId)).some((a) => a.status === "succeeded");
-      await putSession(tx, sessionId, { status: hasCandidate ? "review" : "draft" });
+      const attempts = await attemptsOf(tx, sessionId);
+      const shown = best(roundsOf(attempts, attempts.find((a) => a.id === attemptId)!)); // stopped during a retry: the images before it count
+      const hasCandidate = attempts.some((a) => a.status === "succeeded");
+      await putSession(tx, sessionId, { status: hasCandidate ? "review" : "draft", ...(shown && { selectedAttemptId: shown.id }) });
     });
     return this.detail(who, sessionId);
   }

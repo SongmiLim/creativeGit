@@ -57,7 +57,7 @@ test("merge: generate, regenerate with feedback, review an older attempt, approv
   await review(page).getByRole("button", { name: "다시 만들기" }).click();
   await expect(page.getByRole("img", { name: "2번 결과" })).toBeVisible();
   await page.getByText("자세한 기록").click();
-  await expect(page.locator(".candidate .record")).toContainText("A에서 바꾸기");
+  await expect(page.locator(".candidate .record")).toContainText("그대로 합치기");
   await expect(page.locator(".record .pre")).toContainText("A의 비례를 유지해");
 
   await attempts(page).first().click();
@@ -97,9 +97,9 @@ test("the merge screen shows only the request first, without scrolling", async (
   }
   await page.setViewportSize({ width: 1440, height: 800 });
   await page.screenshot({ path: "test-results/setup.png" });
-  await page.getByRole("button", { name: "B에서 바꾸기" }).click();
-  await page.getByRole("button", { name: "A의 색과 재질을 입혀 줘" }).click();
-  await expect(request).toHaveValue("A의 색과 재질을 입혀 줘");
+  await page.getByRole("button", { name: "어우러지게 섞기" }).click();
+  await page.getByRole("button", { name: "B의 색과 재질을 입혀 줘" }).click();
+  await expect(request).toHaveValue("B의 색과 재질을 입혀 줘");
   await expect(page.getByRole("group", { name: "요청문 예시" })).toHaveCount(0); // never replaces written text
   await page.setViewportSize({ width: 390, height: 800 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
@@ -150,12 +150,13 @@ test("choose the base, collect feedback, and continue from a result only when as
   const said = () => JSON.parse(Buffer.from(sent.at(-1)!.match(/\{"mode".*\}/)![0], "latin1").toString("utf8"));
   const roles = () => said().images.map((i: { role: string }) => i.role).join();
   await openDemoMerge(page);
-  const bases = page.getByRole("group", { name: "무엇을 바탕으로 할까요?" });
-  await expect(bases.getByRole("button", { name: "A에서 바꾸기" })).toHaveAttribute("aria-pressed", "true");
-  await bases.getByRole("button", { name: "B에서 바꾸기" }).click();
+  const ways = page.getByRole("group", { name: "합치는 방법" });
+  const keep = ways.getByRole("button", { name: "그대로 합치기" });
+  const blend = ways.getByRole("button", { name: "어우러지게 섞기" });
+  await expect(keep).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: /^✧/ }).click();
   await expect(page.getByRole("img", { name: "1번 결과" })).toBeVisible();
-  expect([said().base, roles()]).toEqual(["B", "B,A"]);
+  expect([said().base, roles()]).toEqual(["A", "A,B"]);
 
   await review(page).getByRole("textbox", { name: "피드백" }).fill("그림자가 생겼어");
   await review(page).getByRole("button", { name: "다시 만들기" }).click();
@@ -165,13 +166,13 @@ test("choose the base, collect feedback, and continue from a result only when as
   await page.screenshot({ path: "test-results/base.png", fullPage: true });
   await review(page).getByRole("button", { name: "다시 만들기" }).click();
   await expect(page.getByRole("img", { name: "3번 결과" })).toBeVisible();
-  expect([said().feedback, roles()]).toEqual([["그림자가 생겼어", "색이 달라"], "B,A"]);
+  expect([said().feedback, roles()]).toEqual([["그림자가 생겼어", "색이 달라"], "A,B"]);
 
   await review(page).getByRole("textbox", { name: "피드백" }).fill("더 밝게");
   await review(page).getByRole("checkbox", { name: "이 결과에서 이어서 고치기" }).check();
   await review(page).getByRole("button", { name: "다시 만들기" }).click();
   await expect(page.getByRole("img", { name: "4번 결과" })).toBeVisible();
-  expect([said().feedback, roles()]).toEqual([["더 밝게"], "B,A,candidate"]);
+  expect([said().feedback, roles()]).toEqual([["더 밝게"], "A,B,candidate"]);
 
   // Asked once per feedback; what is kept travels with the next image, and can be switched off.
   const question = page.getByRole("group", { name: "앞으로도 반영할까요?" });
@@ -197,8 +198,13 @@ test("choose the base, collect feedback, and continue from a result only when as
   await expect(page.locator(".candidate .record")).toContainText("전체를 조금 밝게");
   await picker.getByRole("button", { name: "전체를 조금 밝게 지우기" }).click();
   await expect(picker.locator("summary")).toContainText("10개");
+
+  await blend.click();
+  await page.getByRole("button", { name: "피드백 없이 새로 만들기" }).click();
+  await expect(page.getByRole("img", { name: "6번 결과" })).toBeVisible();
+  expect([said().base, roles()]).toEqual(["mix", "A,B"]);
   await page.reload();
-  await expect(bases.getByRole("button", { name: "B에서 바꾸기" })).toHaveAttribute("aria-pressed", "true");
+  await expect(blend).toHaveAttribute("aria-pressed", "true");
 });
 
 test("cancel, then try again", async ({ page }) => {
