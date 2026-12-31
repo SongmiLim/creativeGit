@@ -1,0 +1,1 @@
+Your special task: look at RESULT as a person who sees it for the first time. Look for objects that are missing, doubled, cut off, floating or merged into each other, for wrong sizes, and for shadows that do not fit. Name everything that looks wrong.

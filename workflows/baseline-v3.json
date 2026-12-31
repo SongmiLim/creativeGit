@@ -1,6 +1,6 @@
 {
   "version": "baseline-v3",
-  "description": "Like baseline-v2, plus an AI check before the person sees the result. Until an image reaches `passPercent`, it is made again from the originals with the reasons as notes, at most `maxRetries` times. The owner chose 95; 5 keeps one request within the free daily quota.",
+  "description": "Like baseline-v2, plus an AI check before the person sees the result. Until an image reaches `passPercent`, it is made again from the originals with the reasons as notes, at most `maxRetries` times. Three judges check each image in separate conversations and the lowest score counts; a judge can have its own `parameters`, such as another model. The owner chose 95; 5 keeps one request within the free daily quota.",
   "inputMaxSide": 496,
   "planner": null,
   "generator": {
@@ -11,7 +11,12 @@
   "evaluator": {
     "adapter": "cloudflare",
     "parameters": { "model": "@cf/google/gemma-4-26b-a4b-it", "maxTokens": 2400, "temperature": 0 },
-    "prompt": "evaluate-v0"
+    "prompt": "evaluate-v0",
+    "judges": [
+      { "name": "물건", "focus": "judge-objects" },
+      { "name": "배경과 빛", "focus": "judge-scene" },
+      { "name": "전체", "focus": "judge-whole" }
+    ]
   },
   "loop": { "maxRetries": 5, "passPercent": 95 },
   "prompt": "baseline-v3",

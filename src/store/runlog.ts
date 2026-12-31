@@ -88,6 +88,7 @@ export function sessionMarkdown(s: Session): string {
         const label = [...(a.evaluation.criteria ?? []), ...(a.config?.rubric?.criteria ?? [])].find((c) => c.id === row.criterionId)?.label ?? row.criterionId;
         out.push(`- ${label}: ${VERDICT[row.verdict]}${row.score === undefined ? "" : ` ${row.score}/${MAX_SCORE}`}. ${row.evidence}`);
       }
+      for (const j of a.evaluation.judges ?? []) out.push(`- 채점자 ${j.name} (${j.model}): ${j.error ?? j.rows.map((r) => `${r.criterionId} ${r.score ?? "-"}`).join(", ")}`);
     }
     if (a.feedback.length) out.push("", "사람의 피드백:", "");
     for (const f of a.feedback) {

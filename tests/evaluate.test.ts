@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { cloudflareEvaluator } from "../server/adapters/cloudflareVision";
 import type { InputImage, Question } from "../server/engine";
-import { readRows } from "../server/evaluate";
+import { readRows, strictest } from "../server/evaluate";
 import { createHandlers } from "../server/handlers";
 import { grade, notesFrom } from "../server/loop";
 import { pngBytes } from "./store/helpers";
@@ -32,6 +32,12 @@ test("a hard criterion at 0 fails whatever the total; what cannot be judged is l
   expect(grade(evaluation(1, 2), { passPercent: 95 })).toMatchObject({ percent: 66, passed: false }); // hard counts double
   expect(grade(evaluation(2, -1), { passPercent: 80 })).toMatchObject({ percent: 100, passed: true });
   expect(grade({ ...evaluation(2, 2), rows: [] }, { passPercent: 80 })).toBeNull();
+});
+
+test("the strictest judge decides each criterion; one that could not tell does not count", () => {
+  const judge = (...scores: number[]) => readRows(answers(...scores), questions)!;
+  expect(strictest([judge(2, -1), judge(1, 2), judge(2, 2)])).toMatchObject([{ score: 1, suggestedChange: "Fix 1" }, { score: 2 }]);
+  expect(strictest([judge(2, -1), judge(2, -1)])[1]).toMatchObject({ verdict: "uncertain" });
 });
 
 test("notes keep earlier reasons, newest per criterion, worst first", () => {
@@ -82,7 +88,9 @@ test("the live workflow asks its own question first, then the criteria that were
     return server.evaluate(new Request("http://x/api/evaluate", { method: "POST", body: form }));
   };
   const body: any = await (await post({})).json();
-  expect(body).toMatchObject({ rubricVersion: "always-v0", evaluatorModel: "fake", criteria: [{ id: "request_met" }, { id: "source_kept" }, { id: "shadow" }] });
+  expect(body).toMatchObject({ rubricVersion: "always-v0", evaluatorModel: "fake", criteria: [{ id: "request_met" }, { id: "source_kept" }, { id: "shadow" }], judges: [{ name: "물건" }, { name: "배경과 빛" }, { name: "전체" }] });
+  expect(evaluate).toHaveBeenCalledTimes(3); // one conversation per judge
+  expect(evaluate.mock.calls.map(([text]) => ["task: the objects", "task: everything", "task: look at RESULT"].map((focus) => text.includes(focus)))).toEqual([[true, false, false], [false, true, false], [false, false, true]]);
   const [prompt, sent] = evaluate.mock.calls[0]!;
   expect(sent.map((i) => i.role)).toEqual(["A", "B", "candidate"]);
   expect(prompt).toContain('"{{criteria}} \\"quoted\\""');
@@ -90,10 +98,14 @@ test("the live workflow asks its own question first, then the criteria that were
   expect(prompt).toContain('- "더 붉게"');
   expect(prompt).toContain("C3. 그림자가 맞는가?");
   await post({ base: "mix", images: ["A", "B", "candidate"].map((role) => ({ role, assetId: role })), feedback: [] });
-  expect(evaluate.mock.calls[1]![0]).toContain("RESULT blends both pictures");
-  expect(evaluate.mock.calls[1]![0]).not.toContain("notes about earlier results");
+  expect(evaluate.mock.calls[3]![0]).toContain("RESULT blends both pictures");
+  expect(evaluate.mock.calls[3]![0]).not.toContain("notes about earlier results");
   expect((await post({ questions: "x" })).status).toBe(400);
-  expect((await post({})).status).toBe(200);
+  // The strictest answer counts, and a judge that fails is left out but recorded.
+  evaluate.mockImplementationOnce(async (_p, _i, list) => ({ rows: readRows(answers(2, 1, 2), list)!, model: "fake", isMock: false })).mockRejectedValueOnce(new Error("secret detail"));
+  const third: any = await (await post({})).json();
+  expect(third.rows.map((r: any) => r.score)).toEqual([2, 1, 2]);
+  expect(third.judges[1]).toEqual({ name: "배경과 빛", model: expect.any(String), rows: [], error: "답하지 못했습니다." });
   expect((await post({})).status).toBe(429); // checks have a limit of their own
-  expect(evaluate).toHaveBeenCalledTimes(3);
+  expect(evaluate).toHaveBeenCalledTimes(9);
 });

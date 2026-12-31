@@ -455,8 +455,10 @@ test("the AI checks first: a weak image is made again before it is shown, and th
   let checks = 0;
   await page.route("**/api/evaluate", (route) => {
     const score = checks++ ? 2 : 0;
-    return route.fulfill({ json: { rubricVersion: "always-v0", evaluatorModel: "@cf/x/judge", isMock: false, criteria: questions, rows: questions.map(({ id }) => ({
-      criterionId: id, verdict: score ? "pass" : "needs_revision", score, evidence: score ? "보랏빛 광택이 보입니다." : "광택이 보이지 않습니다.", ...(!score && { suggestedChange: `Add the violet gloss (${id}).` }) })) } });
+    const rows = questions.map(({ id }) => ({
+      criterionId: id, verdict: score ? "pass" : "needs_revision", score, evidence: score ? "보랏빛 광택이 보입니다." : "광택이 보이지 않습니다.", ...(!score && { suggestedChange: `Add the violet gloss (${id}).` }) }));
+    return route.fulfill({ json: { rubricVersion: "always-v0", evaluatorModel: "@cf/x/judge", isMock: false, criteria: questions, rows, judges: [
+      { name: "물건", model: "@cf/x/judge", rows }, { name: "전체", model: "@cf/x/judge", rows: rows.map((row) => ({ ...row, verdict: "pass", score: 2 })) }, { name: "배경과 빛", model: "@cf/x/judge", rows: [], error: "확인하는 AI가 혼잡합니다." }] } });
   });
   await page.reload();
   await openDemoMerge(page);
@@ -472,7 +474,10 @@ test("the AI checks first: a weak image is made again before it is shown, and th
   await expect(page.getByText(/2장을 확인했습니다\(1번 0점, 2번 100점\)/)).toBeVisible();
   expect(sent[0]).not.toContain("violet gloss");
   expect(sent[1]).toContain("Add the violet gloss (feature_added).");
+  await expect(review(page).getByText(/채점자 AI 2명이 서로의 답을 모른 채/)).toBeVisible();
+  await expect(review(page).getByText(/채점자 ‘배경과 빛’은\(는\) 이번에 답하지 못했습니다/)).toBeVisible();
   await review(page).getByText(/통과했거나 해당 없는 기준 2개/).click();
+  await expect(review(page).getByText("물건 2 · 전체 2").first()).toBeVisible();
   await expect(review(page)).toContainText("보랏빛 광택이 보입니다.");
 
   await attempts(page).first().click();

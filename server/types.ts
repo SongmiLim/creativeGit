@@ -68,7 +68,9 @@ export type Feedback = {
 };
 
 export type Evaluation = { rubricVersion: string; evaluatorModel: string; isMock: boolean; rows: EvaluationRow[];
-  criteria?: Question[] }; // what was asked; missing on demo evaluations from before the AI check
+  criteria?: Question[]; // what was asked; missing on demo evaluations from before the AI check
+  judges?: Judge[] }; // each judge's own answers; `rows` holds the lowest score of each criterion
+export type Judge = { name: string; model: string; rows: EvaluationRow[]; error?: string }; // error: this judge did not answer
 /** Kept in `parameters.auto` of an attempt that the AI check asked for, not a person. */
 export type Auto = { first: string; round: number }; // first: the attempt that started the loop
 

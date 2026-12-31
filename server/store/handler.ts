@@ -51,11 +51,13 @@ function outcome(raw: Record<string, unknown>): Outcome {
     if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > Number.MAX_SAFE_INTEGER) throw badRequest(`"${name}" is not valid.`);
     return value;
   };
+  const isJudge = (j: any) => isObject(j) && isText(j.name) && isText(j.model) && listed(j.rows, isRow) && (j.error === undefined || isText(j.error));
   const evaluation = a.maybe("evaluation", (n) => a.object<any>(n));
   const isRow = (r: any) => isObject(r) && isText(r.criterionId) && isText(r.evidence) && (r.suggestedChange === undefined || isText(r.suggestedChange)) && (r.score === undefined || [0, 1, 2].includes(r.score as number));
   const isQuestion = (q: any) => isObject(q) && isText(q.id) && isText(q.label) && isText(q.definition) && (q.requirement === "hard" || q.requirement === "soft");
   const listed = (v: unknown, valid: (x: any) => boolean) => Array.isArray(v) && v.length <= 100 && v.every(valid);
-  if (evaluation && (!listed(evaluation.rows, isRow) || (evaluation.criteria !== undefined && !listed(evaluation.criteria, isQuestion)) || typeof evaluation.evaluatorModel !== "string")) throw badRequest('"evaluation" is not valid.');
+  if (evaluation && (!listed(evaluation.rows, isRow) || (evaluation.criteria !== undefined && !listed(evaluation.criteria, isQuestion)) || typeof evaluation.evaluatorModel !== "string"
+    || (evaluation.judges !== undefined && !(listed(evaluation.judges, isJudge) && evaluation.judges.length <= 5)))) throw badRequest('"evaluation" is not valid.');
   const config = a.maybe("config", (n) => a.object<any>(n));
   if (config && (!isObject(config.workflow) || (config.rubric && !Array.isArray(config.rubric.criteria)))) throw badRequest('"config" is not valid.');
   return {

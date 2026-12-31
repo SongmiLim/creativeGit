@@ -4,7 +4,8 @@
 // Bracketed steps run only if the workflow names them. The engine is stateless: it receives
 // images and text and returns a result. History lives in the browser.
 import { type Base, type Criterion, type MergeConfig, renderTemplate } from "./config.js";
-import { configError } from "./errors.js";
+import { configError, ServerError } from "./errors.js";
+import { strictest } from "./evaluate.js";
 
 export type InputImage = {
   role: "A" | "B" | "candidate";
@@ -94,7 +95,10 @@ export async function runMerge(adapters: Adapters, config: MergeConfig, request:
   return { image: await generator.generate(prompt, request, parameters), prompt, parameters, plan };
 }
 
-/** The rubric's questions first, then the criteria this image was made with, each once. */
+/**
+ * Asks the rubric's questions first, then the criteria this image was made with, each once. With several judges,
+ * each answers in its own conversation at the same time. If some fail, the others decide; if all fail, so does the check.
+ */
 export async function runEvaluation(adapters: Adapters, config: MergeConfig, request: MergeRequest, candidate: InputImage, sent: Question[]) {
   const evaluator = pick(adapters, config, "evaluator");
   if (!evaluator) throw configError("This workflow has no evaluator.");
@@ -102,13 +106,26 @@ export async function runEvaluation(adapters: Adapters, config: MergeConfig, req
   const always = config.rubric!.criteria.map(({ id, label, definition, requirement }): Question => ({ id, label, definition, requirement }));
   const criteria = texts ? [...always, ...sent.filter((c) => always.every((a) => a.id !== c.id))] : always;
   const { intent, base, feedback } = request;
-  const prompt = texts ? renderTemplate(texts.evaluate, {
+  const promptWith = (focus: string) => texts ? renderTemplate(texts.evaluate, {
+    focus,
     intent: JSON.stringify(intent), // quoted, so that it reads as data
     base: renderTemplate(base === "mix" ? texts.mix : texts.edit, { base }),
     feedback: feedback.length ? renderTemplate(texts.feedback, { feedback: feedback.map((text) => `- ${JSON.stringify(text)}`).join("\n") }) : "",
     criteria: criteria.map((c, i) => `C${i + 1}. ${c.definition.replace(/\s+/g, " ")}`).join("\n"),
   }) : "";
   const image = (role: "A" | "B") => request.images.find((i) => i.role === role)!;
-  const { rows, model, isMock } = await evaluator.evaluate(prompt, [image("A"), image("B"), candidate], criteria, config.workflow.evaluator!.parameters ?? {});
-  return { rubricVersion: config.rubric!.version, evaluatorModel: model, isMock, rows, criteria };
+  const { parameters = {}, judges: specs = [] } = config.workflow.evaluator!;
+  const ask = (focus: string, own: Parameters = {}) => evaluator.evaluate(promptWith(focus), [image("A"), image("B"), candidate], criteria, { ...parameters, ...own });
+  const rubricVersion = config.rubric!.version;
+  if (!specs.length) {
+    const { rows, model, isMock } = await ask("");
+    return { rubricVersion, evaluatorModel: model, isMock, rows, criteria };
+  }
+  const settled = await Promise.allSettled(specs.map((judge, i) => ask(texts!.focus[i]!, judge.parameters)));
+  const answers = settled.flatMap((s) => (s.status === "fulfilled" ? [s.value] : []));
+  if (!answers.length) throw (settled[0] as PromiseRejectedResult).reason;
+  const judges = settled.map((s, i) => s.status === "fulfilled"
+    ? { name: specs[i]!.name, model: s.value.model, rows: s.value.rows }
+    : { name: specs[i]!.name, model: String(specs[i]!.parameters?.model ?? parameters.model ?? ""), rows: [], error: s.reason instanceof ServerError ? s.reason.message : "답하지 못했습니다." });
+  return { rubricVersion, evaluatorModel: [...new Set(answers.map((a) => a.model))].join(", "), isMock: answers.some((a) => a.isMock), rows: strictest(answers.map((a) => a.rows)), criteria, judges };
 }

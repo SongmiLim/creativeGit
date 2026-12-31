@@ -16,6 +16,11 @@ export const answerSchema = (count: number) => object({
 
 const oneLine = (value: unknown, max: number) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "");
 
+/** The strictest judge decides each criterion, with that judge's reason. A judge that could not tell does not count. */
+export function strictest(judges: EvaluationRow[][]): EvaluationRow[] {
+  return judges[0]!.map((first, i) => judges.map((rows) => rows[i]!).reduce((low, row) => ((row.score ?? Infinity) < (low.score ?? Infinity) ? row : low), first));
+}
+
 /** Null: the answer does not have the agreed shape. */
 export function readRows(value: any, questions: Question[]): EvaluationRow[] | null {
   if (!Array.isArray(value?.answers)) return null;

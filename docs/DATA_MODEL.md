@@ -57,6 +57,7 @@ I4는 구현하지 않은 규칙이라 뺐고, 번호는 다시 쓰지 않는다
 | `actualPrompt` | 실제로 만들어진 지시문 |
 | `model`, `parameters`, `seed`, `isMock` | 무엇이 만들었나. `parameters.base`는 사용자가 고른 바탕(`A`, `B`, `mix`)이고, 2026-12-30 이전 시도에는 없다. `parameters.auto`와 `parameters.notes`는 AI의 채점이 시킨 시도에 있다 |
 | `cost`, `durationMs` | 비용을 모르면 비워 둔다. 0으로 채우지 않는다. 무료 한도 사용량은 응답에 없어 기록하지 못한다 |
+| `evaluation` | AI 채점. `rows`는 기준마다 가장 낮은 점수, `judges`는 채점자마다 따로 매긴 점수와 이유(DL-035 이후) |
 | `error` | 실패 이유, 또는 평가만 실패한 이유 |
 
 가져온 이미지는 `mode = import`이고 설정과 평가가 없다. 생성에 실패하면 서버가 설정을 돌려주지 못하므로 `config`가 비어 있다.

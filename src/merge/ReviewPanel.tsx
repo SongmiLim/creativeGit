@@ -39,6 +39,9 @@ export function ReviewPanel({ attempt, checklist, readOnly, busy, canGenerate, o
   const { evaluation } = attempt;
   const criterion = (id: string) => [...(evaluation?.criteria ?? []), ...(attempt.config?.rubric?.criteria ?? [])].find((c) => c.id === id);
   const good = evaluation && !evaluation.isMock ? evaluation.rows.filter((row) => row.verdict !== "needs_revision") : []; // folded: what needs work comes first
+  const judges = evaluation?.judges ?? [];
+  const answered = judges.filter((j) => !j.error);
+  const models = evaluation?.evaluatorModel.split(", ").map((m) => m.split("/").pop()).join(", ");
   const latestJudgment = (id: string) =>
     attempt.feedback.findLast((f) => f.type === "judgment" && f.criterionId === id)?.judgment ?? "";
   const comments = attempt.feedback.filter((f): f is Feedback & { type: FeedbackType } => f.type !== "judgment" && f.type !== "check");
@@ -54,6 +57,7 @@ export function ReviewPanel({ attempt, checklist, readOnly, busy, canGenerate, o
           <span className={`tag ${VERDICT[row.verdict].tag}`}>{VERDICT[row.verdict].label}</span>
         </div>
         <p>{row.evidence}</p>
+        {answered.length > 1 && row.score !== undefined && <p className="mono">{answered.map((j) => `${j.name} ${j.rows.find((r) => r.criterionId === row.criterionId)?.score ?? "-"}`).join(" · ")}</p>}
         {row.suggestedChange && <p>고칠 점: {row.suggestedChange}</p>}
         <select
           aria-label={`내 판단: ${label}`}
@@ -125,8 +129,9 @@ export function ReviewPanel({ attempt, checklist, readOnly, busy, canGenerate, o
           {evaluation.isMock ? (
             <p className="note warn">예시 평가입니다. 미리 써 둔 문장이며 AI가 판단한 것이 아닙니다.</p>
           ) : (
-            <p className="note">{evaluation.evaluatorModel.split("/").pop()}의 AI 평가입니다. 틀릴 수 있으며 결정은 직접 합니다.</p>
+            <p className="note">{judges.length ? `채점자 AI ${answered.length}명이 서로의 답을 모른 채 따로 채점했고, 가장 낮은 점수를 씁니다.` : `${models}의 AI 평가입니다.`} 틀릴 수 있으며 결정은 직접 합니다.</p>
           )}
+          {judges.filter((j) => j.error).map((j) => <p key={j.name} className="note warn">채점자 ‘{j.name}’은(는) 이번에 답하지 못했습니다. {j.error}</p>)}
           <div>
             {evaluation.rows.filter((row) => !good.includes(row)).map(rowView)}
           </div>
