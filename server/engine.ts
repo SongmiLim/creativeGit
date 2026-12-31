@@ -3,7 +3,7 @@
 //   POST /api/evaluate  evaluate
 // Bracketed steps run only if the workflow names them. The engine is stateless: it receives
 // images and text and returns a result. History lives in the browser.
-import { type Base, type MergeConfig, renderTemplate, type Rubric } from "./config.js";
+import { type Base, type Criterion, type MergeConfig, renderTemplate } from "./config.js";
 import { configError } from "./errors.js";
 
 export type InputImage = {
@@ -31,10 +31,12 @@ export type GeneratedImage = {
 export type EvaluationRow = {
   criterionId: string;
   verdict: "pass" | "needs_revision" | "uncertain";
-  score?: number;
+  score?: number; // 0 to 2; missing if it could not be judged
   evidence: string;
   suggestedChange?: string;
 };
+/** One question for the evaluator. */
+export type Question = Pick<Criterion, "id" | "label" | "definition" | "requirement">;
 export type Evaluation = { rows: EvaluationRow[]; model: string; isMock: boolean };
 export type Plan = Record<string, unknown>;
 type Parameters = Record<string, unknown>;
@@ -46,7 +48,8 @@ export interface ImageGenerator {
   generate(prompt: string, request: MergeRequest, parameters: Parameters): Promise<GeneratedImage>;
 }
 export interface Evaluator {
-  evaluate(request: MergeRequest, candidate: InputImage, rubric: Rubric, plan: Plan | null, parameters: Parameters): Promise<Evaluation>;
+  /** `images`: A, B, candidate. `prompt` is empty for workflows whose evaluator has none. */
+  evaluate(prompt: string, images: InputImage[], questions: Question[], parameters: Parameters): Promise<Evaluation>;
 }
 export type Adapters = {
   planner: Record<string, MergePlanner>;
@@ -91,10 +94,21 @@ export async function runMerge(adapters: Adapters, config: MergeConfig, request:
   return { image: await generator.generate(prompt, request, parameters), prompt, parameters, plan };
 }
 
-export async function runEvaluation(
-  adapters: Adapters, config: MergeConfig, request: MergeRequest, candidate: InputImage, plan: Plan | null,
-): Promise<Evaluation> {
+/** The rubric's questions first, then the criteria this image was made with, each once. */
+export async function runEvaluation(adapters: Adapters, config: MergeConfig, request: MergeRequest, candidate: InputImage, sent: Question[]) {
   const evaluator = pick(adapters, config, "evaluator");
   if (!evaluator) throw configError("This workflow has no evaluator.");
-  return evaluator.evaluate(request, candidate, config.rubric!, plan, config.workflow.evaluator!.parameters ?? {});
+  const texts = config.evaluationPrompts;
+  const always = config.rubric!.criteria.map(({ id, label, definition, requirement }): Question => ({ id, label, definition, requirement }));
+  const criteria = texts ? [...always, ...sent.filter((c) => always.every((a) => a.id !== c.id))] : always;
+  const { intent, base, feedback } = request;
+  const prompt = texts ? renderTemplate(texts.evaluate, {
+    intent: JSON.stringify(intent), // quoted, so that it reads as data
+    base: renderTemplate(base === "mix" ? texts.mix : texts.edit, { base }),
+    feedback: feedback.length ? renderTemplate(texts.feedback, { feedback: feedback.map((text) => `- ${JSON.stringify(text)}`).join("\n") }) : "",
+    criteria: criteria.map((c, i) => `C${i + 1}. ${c.definition.replace(/\s+/g, " ")}`).join("\n"),
+  }) : "";
+  const image = (role: "A" | "B") => request.images.find((i) => i.role === role)!;
+  const { rows, model, isMock } = await evaluator.evaluate(prompt, [image("A"), image("B"), candidate], criteria, config.workflow.evaluator!.parameters ?? {});
+  return { rubricVersion: config.rubric!.version, evaluatorModel: model, isMock, rows, criteria };
 }

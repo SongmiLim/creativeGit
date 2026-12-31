@@ -52,7 +52,10 @@ function outcome(raw: Record<string, unknown>): Outcome {
     return value;
   };
   const evaluation = a.maybe("evaluation", (n) => a.object<any>(n));
-  if (evaluation && (!Array.isArray(evaluation.rows) || typeof evaluation.evaluatorModel !== "string")) throw badRequest('"evaluation" is not valid.');
+  const isRow = (r: any) => isObject(r) && isText(r.criterionId) && isText(r.evidence) && (r.suggestedChange === undefined || isText(r.suggestedChange)) && (r.score === undefined || [0, 1, 2].includes(r.score as number));
+  const isQuestion = (q: any) => isObject(q) && isText(q.id) && isText(q.label) && isText(q.definition) && (q.requirement === "hard" || q.requirement === "soft");
+  const listed = (v: unknown, valid: (x: any) => boolean) => Array.isArray(v) && v.length <= 100 && v.every(valid);
+  if (evaluation && (!listed(evaluation.rows, isRow) || (evaluation.criteria !== undefined && !listed(evaluation.criteria, isQuestion)) || typeof evaluation.evaluatorModel !== "string")) throw badRequest('"evaluation" is not valid.');
   const config = a.maybe("config", (n) => a.object<any>(n));
   if (config && (!isObject(config.workflow) || (config.rubric && !Array.isArray(config.rubric.criteria)))) throw badRequest('"config" is not valid.');
   return {
@@ -164,6 +167,10 @@ export function createStore({ db, images, ownerKey, dailyProjects = 30, starter 
       feedback: a.maybe("feedback", a.text), feedbackType: a.maybe("feedbackType", (n) => a.one(n, ["correction", "preference", "new_requirement"])), author: a.maybe("author", a.text),
     }),
     record: (who, a) => merges.record(who, a.id("sessionId"), a.id("attemptId"), outcome(a.object("outcome")), a.maybe("finalStatus", (n) => a.one(n, ["succeeded", "failed"]))),
+    advance: (who, a) => {
+      const { evaluation, error, durationMs } = outcome(a.object("outcome"));
+      return merges.advance(who, a.id("sessionId"), a.id("attemptId"), { evaluation, error, durationMs }, a.id("nextAttemptId"));
+    },
     recover: async (who, a) => (await merges.recover(who, a.id("sessionId"), a.id("attemptId")), {}),
     cancelAttempt: (who, a) => merges.cancelAttempt(who, a.id("sessionId"), a.id("attemptId")),
     importCandidate: (who, a) => merges.importCandidate(who, a.id("sessionId"), a.hash("assetId")),

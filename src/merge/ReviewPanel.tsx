@@ -1,5 +1,6 @@
 import { type ReactNode, useState } from "react";
-import type { Attempt, Feedback, FeedbackType, Judgment } from "../types";
+import { MAX_SCORE } from "../../server/loop";
+import type { Attempt, EvaluationRow, Feedback, FeedbackType, Judgment } from "../types";
 import { useDraft } from "./useDraft";
 
 const VERDICT = {
@@ -36,10 +37,38 @@ export function ReviewPanel({ attempt, checklist, readOnly, busy, canGenerate, o
   const [continues, setContinues] = useState(attempt.mode === "import");
   const hasNote = note.value.trim() !== "";
   const { evaluation } = attempt;
-  const criterion = (id: string) => attempt.config?.rubric?.criteria.find((c) => c.id === id);
+  const criterion = (id: string) => [...(evaluation?.criteria ?? []), ...(attempt.config?.rubric?.criteria ?? [])].find((c) => c.id === id);
+  const good = evaluation && !evaluation.isMock ? evaluation.rows.filter((row) => row.verdict !== "needs_revision") : []; // folded: what needs work comes first
   const latestJudgment = (id: string) =>
     attempt.feedback.findLast((f) => f.type === "judgment" && f.criterionId === id)?.judgment ?? "";
   const comments = attempt.feedback.filter((f): f is Feedback & { type: FeedbackType } => f.type !== "judgment" && f.type !== "check");
+
+  const rowView = (row: EvaluationRow) => {
+    const { label = row.criterionId, definition = "" } = criterion(row.criterionId) ?? {};
+    return (
+      <div key={row.criterionId} className="criterion">
+        <div className="row">
+          <b title={definition}>{label}</b>
+          <span className="spacer" />
+          {row.score !== undefined && <span className="mono">{row.score}/{MAX_SCORE}</span>}
+          <span className={`tag ${VERDICT[row.verdict].tag}`}>{VERDICT[row.verdict].label}</span>
+        </div>
+        <p>{row.evidence}</p>
+        {row.suggestedChange && <p>고칠 점: {row.suggestedChange}</p>}
+        <select
+          aria-label={`내 판단: ${label}`}
+          value={latestJudgment(row.criterionId)}
+          disabled={readOnly || busy}
+          onChange={(event) => onJudge(row.criterionId, (event.target.value || null) as Judgment | null)}
+        >
+          <option value="">내 판단: 아직 안 함</option>
+          <option value="agree">내 판단: 동의</option>
+          <option value="disagree">내 판단: 동의하지 않음</option>
+          <option value="unsure">내 판단: 모르겠음</option>
+        </select>
+      </div>
+    );
+  };
 
   return (
     <>
@@ -96,36 +125,12 @@ export function ReviewPanel({ attempt, checklist, readOnly, busy, canGenerate, o
           {evaluation.isMock ? (
             <p className="note warn">예시 평가입니다. 미리 써 둔 문장이며 AI가 판단한 것이 아닙니다.</p>
           ) : (
-            <p className="note">{evaluation.evaluatorModel}의 AI 평가입니다. 참고용이며 결정은 직접 합니다.</p>
+            <p className="note">{evaluation.evaluatorModel.split("/").pop()}의 AI 평가입니다. 틀릴 수 있으며 결정은 직접 합니다.</p>
           )}
           <div>
-            {evaluation.rows.map((row) => {
-              const { label = row.criterionId, definition = "" } = criterion(row.criterionId) ?? {};
-              return (
-                <div key={row.criterionId} className="criterion">
-                  <div className="row">
-                    <b title={definition}>{label}</b>
-                    <span className="spacer" />
-                    {row.score && <span className="mono">{row.score}/5</span>}
-                    <span className={`tag ${VERDICT[row.verdict].tag}`}>{VERDICT[row.verdict].label}</span>
-                  </div>
-                  <p>{row.evidence}</p>
-                  {row.suggestedChange && <p>제안: {row.suggestedChange}</p>}
-                  <select
-                    aria-label={`내 판단: ${label}`}
-                    value={latestJudgment(row.criterionId)}
-                    disabled={readOnly || busy}
-                    onChange={(event) => onJudge(row.criterionId, (event.target.value || null) as Judgment | null)}
-                  >
-                    <option value="">내 판단: 아직 안 함</option>
-                    <option value="agree">내 판단: 동의</option>
-                    <option value="disagree">내 판단: 동의하지 않음</option>
-                    <option value="unsure">내 판단: 모르겠음</option>
-                  </select>
-                </div>
-              );
-            })}
+            {evaluation.rows.filter((row) => !good.includes(row)).map(rowView)}
           </div>
+          {good.length > 0 && <details className="record"><summary>통과했거나 해당 없는 기준 {good.length}개</summary>{good.map(rowView)}</details>}
         </>
       ) : (
         <p className="note">{attempt.error ?? "AI 평가가 없습니다. 직접 보고 판단해 주세요."}</p>

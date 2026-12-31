@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { configError } from "./errors.js";
 
 export type StepSpec = { adapter: string; parameters?: Record<string, unknown> };
+/** After a check: at most `maxRetries` new images, while the score is below `passPercent` or a hard criterion scores 0. */
+export type LoopSpec = { maxRetries: number; passPercent: number };
 export type Workflow = {
   version: string;
   description?: string;
@@ -12,7 +14,8 @@ export type Workflow = {
   planner: StepSpec | null;
   // `preferred` models are used first, best one first, up to `perDay` images a day for the whole site.
   generator: StepSpec & { preferred?: { model: string; perDay: number }[] };
-  evaluator: StepSpec | null;
+  evaluator: (StepSpec & { prompt?: string }) | null; // with a prompt, it also judges the criteria sent with the generation
+  loop?: LoopSpec | null;
   prompt: string;
   rubric: string | null;
 };
@@ -31,8 +34,10 @@ export type MergeConfig = {
   promptVersion: string;
   // `continue` and the two base texts came with baseline-v1. Older prompt sets only know "A, then B".
   prompts: { initial: string; revise: string; continue?: string; edit?: string; mix?: string; criteria?: string };
+  evaluationPrompts?: EvaluationPrompts;
   rubric: Rubric | null;
 };
+export type EvaluationPrompts = Record<"evaluate" | "edit" | "mix" | "feedback", string>;
 
 export type ProposalConfig = { version: string; description?: string; proposer: StepSpec; prompt: string; promptText: string };
 
@@ -91,8 +96,12 @@ export function loadConfig(root: string, version: string): MergeConfig {
   if (!Number.isInteger(workflow.inputMaxSide) || workflow.inputMaxSide < 64 || workflow.inputMaxSide > 1024) {
     throw configError(`${where}: "inputMaxSide" must be a whole number from 64 to 1024`);
   }
-  const prompt = (name: string) => {
-    const path = `prompts/${workflow.prompt}/${name}.md`;
+  const { loop, evaluator } = workflow;
+  if (loop && (!evaluator || !Number.isInteger(loop.maxRetries) || loop.maxRetries < 0 || loop.maxRetries > 5 || !(loop.passPercent > 0 && loop.passPercent <= 100))) {
+    throw configError(`${where}: "loop" needs an evaluator, "maxRetries" from 0 to 5 and "passPercent" from 1 to 100`);
+  }
+  const prompt = (name: string, folder = workflow.prompt) => {
+    const path = `prompts/${folder}/${name}.md`;
     const text = read(root, path).trim();
     for (const [, variable] of text.matchAll(PLACEHOLDER)) {
       if (!PROMPT_VARIABLES.has(variable!)) throw configError(`${path}: unknown variable {{${variable}}}`);
@@ -106,6 +115,7 @@ export function loadConfig(root: string, version: string): MergeConfig {
     workflow,
     promptVersion: workflow.prompt,
     prompts: { initial: prompt("initial"), revise: prompt("revise"), ...(hasBases && { continue: prompt("continue"), edit: prompt("base-edit"), mix: prompt("base-mix") }), ...(hasCriteria && { criteria: prompt("criteria") }) },
+    ...(evaluator?.prompt && { evaluationPrompts: { evaluate: prompt("evaluate", evaluator.prompt), edit: prompt("base-edit", evaluator.prompt), mix: prompt("base-mix", evaluator.prompt), feedback: prompt("feedback", evaluator.prompt) } }),
     rubric: workflow.rubric ? readRubric(root, workflow.rubric) : null,
   };
 }

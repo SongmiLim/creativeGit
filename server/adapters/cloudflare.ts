@@ -1,6 +1,6 @@
 // FLUX.2 on Cloudflare Workers AI. Request format checked on 2026-12-23:
 //   https://developers.cloudflare.com/changelog/2026-01-15-flux-2-klein-4b-workers-ai/
-// On the Workers Free plan, calls beyond the daily allocation fail (error 3036) and are not billed.
+// On the Workers Free plan, calls beyond the daily allocation fail (error 3036 or 4006) and are not billed.
 import type { ImageGenerator, InputImage } from "../engine.js";
 import { configError, stepError } from "../errors.js";
 
@@ -59,7 +59,7 @@ export function cloudflareGenerator(accountId: string, token: string, fetcher: t
       }
       const code = body?.errors?.[0]?.code;
       console.error("Workers AI error", response.status, JSON.stringify(body?.errors ?? null)?.slice(0, 500));
-      if (code === 3036) throw stepError("오늘의 무료 AI 한도를 모두 썼습니다. 한국 시간 오전 9시에 초기화됩니다.", "quota");
+      if (code === 3036 || code === 4006) throw stepError("오늘의 무료 AI 한도를 모두 썼습니다. 한국 시간 오전 9시에 초기화됩니다.", "quota");
       if (code === 3040) throw stepError("이미지 모델이 혼잡합니다. 잠시 후 다시 시도해 주세요.", "busy");
       if (response.status === 401 || response.status === 403) throw stepError("서버의 AI 키가 올바르지 않아 이미지를 만들지 못했습니다. 사이트 관리자가 키를 확인해야 합니다.", "credentials");
       throw stepError(`이미지 모델이 요청을 거부했습니다(${code ?? response.status}). 요청문이나 이미지를 바꿔 보세요.`);

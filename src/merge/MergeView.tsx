@@ -5,10 +5,11 @@ import { api, type GenerateRequest } from "../api";
 import { ConfirmDialog } from "../components/dialogs";
 import { Resizer } from "../components/Resizer";
 import { AssetImage, Lightbox, Thumb } from "../components/ui";
-import type { AppStatus, Attempt, Mode, CriteriaState, RepoState, Session, UsedCriterion } from "../types";
+import { grade } from "../../server/loop";
+import type { AppStatus, Attempt, Auto, Mode, CriteriaState, Note, RepoState, Session, UsedCriterion } from "../types";
 import { fileProblem, formatDate, IMAGE_TYPES, SESSION_LABEL, short } from "../util";
 import { ApproveDialog } from "./ApproveDialog";
-import { asked, switchedOn, switches } from "../store/criteria";
+import { aiCheck, asked, switchedOn, switches } from "../store/criteria";
 import { Checklist } from "./Checklist";
 import { CriteriaPicker, KeepQuestion } from "./CriteriaPicker";
 import { ReviewPanel } from "./ReviewPanel";
@@ -61,6 +62,9 @@ const EXAMPLES: Record<Base, string[]> = {
   B: ["A의 색과 재질을 입혀 줘", "A에 있는 물건을 넣어 줘", "A의 배경으로 바꿔 줘"],
   mix: ["A의 형태와 B의 색을 섞어 줘", "B의 형태와 A의 색을 섞어 줘"],
 };
+const autoOf = (a: Attempt) => a.parameters?.auto as Auto | undefined;
+const labelOf = (a: Attempt) => (autoOf(a) ? "AI가 다시" : MODE_LABEL[a.mode]);
+const gradeOf = (a: Attempt) => (a.evaluation && a.config?.workflow.loop ? grade(a.evaluation, a.config.workflow.loop) : null);
 const baseOf = (a: Attempt | undefined) => (a?.parameters?.base as Base | undefined) ?? "A";
 
 function Workspace({ session, setSession, repo, status, onBack, onManageRubric, say, onError }: Props & { session: Session; setSession: (s: Session) => void }) {
@@ -85,6 +89,8 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
       onError(error);
     }
   };
+  const [checks, setChecks] = useState(aiCheck.load);
+  const loop = status?.live?.loop;
   const [, refreshAsked] = useState(0);
   const [base, setBase] = useState<Base>(() => baseOf(session.attempts.findLast((a) => a.mode !== "import")));
   const [pending, setPending] = useState(false);
@@ -103,6 +109,12 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
   const busy = pending || running;
   const ready = engine !== null && criteria !== null;
   const view = session.attempts.find((a) => a.id === viewId) ?? null;
+  // The images of one loop. Until it ends they are not shown: the AI looks first.
+  const firstOf = (a: Attempt) => autoOf(a)?.first ?? a.id;
+  const rounds = view ? session.attempts.filter((a) => firstOf(a) === firstOf(view)) : [];
+  const active = session.attempts.find((a) => a.status === "running");
+  const isWaiting = (a: Attempt) => Boolean(active && a.id !== active.id && firstOf(a) === firstOf(active));
+  const result = view && gradeOf(view);
   const accepted = session.status === "approved" ? session.selectedAttemptId : null;
 
   const intent = useDraft(session.userIntent, (userIntent) => api.updateSession(session.id, { userIntent }), onError);
@@ -111,10 +123,14 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
     if (!running) return;
     let timer = 0;
     let stopped = false;
+    let selected = session.selectedAttemptId;
     const poll = async () => {
       try {
         const next = await api.session(session.id);
-        if (!stopped) setSession(next);
+        if (!stopped) {
+          setSession(next);
+          if (next.selectedAttemptId !== selected) setViewId((selected = next.selectedAttemptId)); // the AI asked for another try, or chose the best one
+        }
       } catch {
         // Storage may be busy. Keep asking.
       }
@@ -125,6 +141,8 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
       stopped = true;
       clearTimeout(timer);
     };
+    // Only the selection at the start matters; later ones are followed inside.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [running, session.id, setSession]);
 
   /** Runs one action at a time, then shows the stored session. */
@@ -151,11 +169,11 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
     setViewId(id);
     if (!readOnly) act(() => api.updateSession(session.id, { selectedAttemptId: id }));
   };
-  const start = (request: Omit<GenerateRequest, "engine">, use = engine) =>
+  const start = (request: Omit<GenerateRequest, "engine" | "aiCheck">, use = engine) =>
     act(async () => {
       if (!use) throw new Error("AI를 쓸 수 있는지 확인하는 중입니다. 잠시 후 다시 시도해 주세요.");
       if (request.mode !== "regenerate") await intent.flush();
-      return api.generate(session.id, { ...request, base, criteria: criteria ? switchedOn(criteria, chosen, base) : [], engine: use });
+      return api.generate(session.id, { ...request, base, criteria: criteria ? switchedOn(criteria, chosen, base) : [], engine: use, aiCheck: checks });
     }, true);
   const repeat = (source: Attempt) => start({ mode: "regenerate", sourceAttemptId: source.id });
   // Repeating uses the recorded request, base and criteria, so changed ones have to start over from A and B.
@@ -242,6 +260,12 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
               <CriteriaPicker state={criteria} chosen={chosen} base={base} disabled={busy} onChoose={choose} onAdd={keep}
                 onRemove={(id) => api.removePersonal(id).then(setCriteria, onError)} />
             )}
+            {loop && (
+              <label className="check" data-tip={`켜 둔 기준마다 0~2점을 매깁니다. 꼭 지킬 기준이 0점이거나 전체가 ${loop.passPercent}점보다 낮으면, 이유를 붙여 최대 ${loop.maxRetries}번 다시 만듭니다`}>
+                <input type="checkbox" checked={checks} disabled={busy} onChange={(e) => { aiCheck.save(e.target.checked); setChecks(e.target.checked); }} />
+                AI가 먼저 확인하고, 부족하면 다시 만들기
+              </label>
+            )}
             <button className={setup ? "primary make" : ""} data-tip={setup ? undefined : "지금까지의 피드백은 빼고, 요청문과 켜 둔 기준만으로 만듭니다"} disabled={busy || !ready || !intent.value.trim()} onClick={() => start({ mode: "initial" })}>✧ {setup ? "만들기" : "피드백 없이 새로 만들기"}</button>
             {engine === "mock" ? (
               <p className="note warn" lang="ko">
@@ -277,6 +301,7 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
       <section className="candidate" aria-label="결과">
         <div className="row">
           <h2>{view ? `${view.number}번 결과` : "결과"}</h2>
+          {view?.status === "succeeded" && result && <span className={`tag ${result.passed ? "green" : "warn"}`}>AI 점수 {result.percent}</span>}
           {view && view.id === accepted && <span className="tag green">결정됨</span>}
           {view?.isMock && <span className="tag warn">예시 이미지</span>}
           {view?.mode === "import" && <span className="tag">가져옴</span>}
@@ -301,7 +326,8 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
             <div className="empty" role="status">
               <div>
                 <span className="spinner" />
-                <b>{view.number}번 결과를 만드는 중…</b>
+                <b>{view.assetId ? "AI가 결과를 확인하는 중…" : autoOf(view) ? "부족한 점을 고쳐 다시 만드는 중…" : `${view.number}번 결과를 만드는 중…`}</b>
+                {rounds.filter(isWaiting).map((a) => <p key={a.id}>{a.number}번은 {gradeOf(a)?.percent}점이라 되돌렸습니다.</p>)}
                 {canEdit && <p>이 탭을 닫지 마세요. 그동안 버전 그래프를 봐도 됩니다.</p>}
                 {canEdit && <button disabled={pending} onClick={() => act(() => api.cancelAttempt(session.id, view.id))}>취소</button>}
               </div>
@@ -337,6 +363,12 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
             </>
           )}
         </div>
+        {view?.status === "succeeded" && !isWaiting(view) && rounds.length > 1 && (
+          <p className="note" lang="ko">
+            AI가 {rounds.filter((a) => a.status === "succeeded").length}장을 확인했습니다({rounds.map((a) => `${a.number}번 ${gradeOf(a) ? `${gradeOf(a)!.percent}점` : ATTEMPT_LABEL[a.status]}`).join(", ")}).{" "}
+            {rounds.some((a) => gradeOf(a)?.passed) ? "" : "기준을 넘은 결과가 없어 점수가 가장 높은 것을 먼저 보여 줍니다. "}모두 아래에서 볼 수 있습니다.
+          </p>
+        )}
         {question && (
           <KeepQuestion key={question.id} text={question.text} onKeep={(text) => keep(text, question.id)} onSkip={() => {
             asked.add(question.id);
@@ -346,9 +378,9 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
         {session.attempts.length > 0 && (
           <div className="attempts" role="group" aria-label="시도 목록">
             {session.attempts.map((a) => (
-              <button key={a.id} className="attempt" aria-pressed={a.id === viewId} disabled={pending} onClick={() => select(a.id)}>
-                {a.assetId && a.status === "succeeded" ? <Thumb assetId={a.assetId} alt="" /> : <span className="attempt-status">{ATTEMPT_LABEL[a.status]}</span>}
-                <b>{a.number} · {MODE_LABEL[a.mode]}</b>
+              <button key={a.id} className="attempt" aria-pressed={a.id === viewId} disabled={pending || isWaiting(a)} onClick={() => select(a.id)}>
+                {isWaiting(a) ? <span className="attempt-status">되돌림</span> : a.assetId && a.status === "succeeded" ? <Thumb assetId={a.assetId} alt="" /> : <span className="attempt-status">{ATTEMPT_LABEL[a.status]}</span>}
+                <b>{a.number} · {labelOf(a)}{!isWaiting(a) && gradeOf(a) ? ` · ${gradeOf(a)!.percent}점` : ""}</b>
               </button>
             ))}
           </div>
@@ -422,6 +454,7 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
 function AttemptRecord({ attempt: a, numberOf, session }: { attempt: Attempt; numberOf: (id: string) => number | undefined; session: Session }) {
   const used = session.attempts.flatMap((x) => x.feedback).filter((f) => a.usedFeedbackIds.includes(f.id));
   const criteria = (a.parameters?.criteria ?? []) as UsedCriterion[];
+  const notes = (a.parameters?.notes ?? []) as Note[];
   return (
     <details className="record">
       <summary>자세한 기록</summary>
@@ -431,6 +464,7 @@ function AttemptRecord({ attempt: a, numberOf, session }: { attempt: Attempt; nu
         {a.mode !== "import" && <><dt>바탕</dt><dd>{a.parentAttemptId ? `${numberOf(a.parentAttemptId)}번 결과에서 이어서` : BASES.find((b) => b.value === baseOf(a))!.label}</dd></>}
         {a.repeatedAttemptId && <><dt>반복</dt><dd>{numberOf(a.repeatedAttemptId)}번과 같은 조건</dd></>}
         {criteria.length > 0 && <><dt>기준 {criteria.length}개</dt><dd>{criteria.map((c) => c.label).join(", ")}</dd></>}
+        {notes.length > 0 && <><dt>AI가 고치라고 한 점</dt><dd>{notes.map((n) => n.text).join("\n")}</dd></>}
         {used.length > 0 && <><dt>피드백</dt><dd>{used.map((f) => f.text).join("\n")}</dd></>}
         {a.actualPrompt && <><dt>보낸 지시문</dt><dd className="pre">{a.actualPrompt}</dd></>}
         {a.plan != null && <><dt>계획</dt><dd className="pre mono">{JSON.stringify(a.plan, null, 2)}</dd></>}

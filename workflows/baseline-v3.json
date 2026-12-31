@@ -1,0 +1,19 @@
+{
+  "version": "baseline-v3",
+  "description": "Like baseline-v2, plus an AI check before the person sees the result. Below the bar, the image is made again from the originals with the reasons as notes. `passPercent` and `maxRetries` are starting values; 90 comes from six results the owner had judged (docs/JOURNEY.md).",
+  "inputMaxSide": 496,
+  "planner": null,
+  "generator": {
+    "adapter": "cloudflare",
+    "preferred": [{ "model": "@cf/black-forest-labs/flux-2-klein-9b", "perDay": 3 }],
+    "parameters": { "model": "@cf/black-forest-labs/flux-2-klein-4b", "maxSide": 1024 }
+  },
+  "evaluator": {
+    "adapter": "cloudflare",
+    "parameters": { "model": "@cf/google/gemma-4-26b-a4b-it", "maxTokens": 2000, "temperature": 0 },
+    "prompt": "evaluate-v0"
+  },
+  "loop": { "maxRetries": 2, "passPercent": 90 },
+  "prompt": "baseline-v2",
+  "rubric": "always-v0"
+}

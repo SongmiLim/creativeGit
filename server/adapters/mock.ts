@@ -58,9 +58,10 @@ export function mockAdapters(root: string, delayMs: number): { generator: ImageG
       },
     },
     evaluator: {
-      async evaluate(_request, candidate, rubric) {
+      async evaluate(_prompt, images, questions) {
+        const candidate = images.at(-1)!;
         const name = CANDIDATES.find((n) => sha256(image(n)) === candidate.assetId);
-        const rows = rubric.criteria.map(({ id }): EvaluationRow => {
+        const rows = questions.map(({ id }): EvaluationRow => {
           const [verdict, evidence, suggestedChange] =
             (name && EXAMPLES[name][id]) || (["uncertain", "No example judgment for this criterion."] as Example);
           return { criterionId: id, verdict, evidence, ...(suggestedChange && { suggestedChange }) };

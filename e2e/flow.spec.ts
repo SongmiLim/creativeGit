@@ -430,6 +430,57 @@ test("AI mode sends shrunk images, says where they go, and shows the result with
   await expect(page.getByText("데모 모드")).toHaveCount(0);
 });
 
+test("the AI checks first: a weak image is made again before it is shown, and the check can be switched off", async ({ page }) => {
+  const questions = [{ id: "request_met", label: "요청과 피드백 반영", definition: "보이는가?", requirement: "hard" }, { id: "feature_added", label: "요청한 특징 반영", definition: "보이는가?", requirement: "hard" }];
+  const loop = { maxRetries: 2, passPercent: 80 };
+  await page.route("**/api/status", (route) =>
+    route.fulfill({ json: { mock: { workflow: "mock-v0", inputMaxSide: 496, model: "mock" }, live: { workflow: "baseline-v3", inputMaxSide: 496, model: "@cf/x/fake-model", loop } } }));
+  const sent: string[] = [];
+  let release = () => {};
+  const second = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/merge", async (route) => {
+    sent.push(route.request().postDataBuffer()!.toString("utf8"));
+    if (sent.length === 2) await second;
+    return route.fulfill({ json: {
+      image: readFileSync(image(sent.length === 1 ? "c1" : "c3")).toString("base64"), model: "@cf/x/fake-model", isMock: false, seed: 1, cost: null, parameters: {}, plan: null, prompt: "the prompt",
+      config: { workflow: { version: "baseline-v3", evaluator: { adapter: "cloudflare" }, loop }, promptVersion: "baseline-v2", prompts: {}, rubric: { version: "always-v0", criteria: [questions[0]] } },
+    } });
+  });
+  let checks = 0;
+  await page.route("**/api/evaluate", (route) => {
+    const score = checks++ ? 2 : 0;
+    return route.fulfill({ json: { rubricVersion: "always-v0", evaluatorModel: "@cf/x/judge", isMock: false, criteria: questions, rows: questions.map(({ id }) => ({
+      criterionId: id, verdict: score ? "pass" : "needs_revision", score, evidence: score ? "보랏빛 광택이 보입니다." : "광택이 보이지 않습니다.", ...(!score && { suggestedChange: `Add the violet gloss (${id}).` }) })) } });
+  });
+  await page.reload();
+  await openDemoMerge(page);
+  await expect(page.getByRole("checkbox", { name: /AI가 먼저 확인하고/ })).toBeChecked();
+  await page.getByRole("button", { name: /^✧/ }).click();
+  await expect(page.getByText("부족한 점을 고쳐 다시 만드는 중")).toBeVisible();
+  await expect(page.getByText("1번은 0점이라 되돌렸습니다.")).toBeVisible();
+  await expect(attempts(page).first()).toBeDisabled();
+  await expect(attempts(page).locator("img")).toHaveCount(0);
+  release();
+  await expect(page.getByRole("img", { name: "2번 결과" })).toBeVisible();
+  await expect(page.getByText("AI 점수 100")).toBeVisible();
+  await expect(page.getByText(/2장을 확인했습니다\(1번 0점, 2번 100점\)/)).toBeVisible();
+  expect(sent[0]).not.toContain("violet gloss");
+  expect(sent[1]).toContain("Add the violet gloss (feature_added).");
+  await review(page).getByText(/통과했거나 해당 없는 기준 2개/).click();
+  await expect(review(page)).toContainText("보랏빛 광택이 보입니다.");
+
+  await attempts(page).first().click();
+  await expect(page.getByRole("img", { name: "1번 결과" })).toBeVisible();
+  await expect(review(page)).toContainText("광택이 보이지 않습니다.");
+  await review(page).getByRole("combobox", { name: "내 판단: 요청한 특징 반영" }).selectOption("disagree");
+
+  await page.getByRole("checkbox", { name: /AI가 먼저 확인하고/ }).uncheck();
+  await page.getByRole("button", { name: "피드백 없이 새로 만들기" }).click();
+  await expect(page.getByRole("img", { name: "3번 결과" })).toBeVisible();
+  expect(checks).toBe(2);
+  await expect(review(page)).toContainText("AI 평가가 없습니다");
+});
+
 test("generating waits until the server says whether AI is on, even if the first check fails", async ({ page }) => {
   let answer = () => {};
   const answered = new Promise<void>((resolve) => (answer = resolve));

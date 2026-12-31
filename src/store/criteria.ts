@@ -13,6 +13,13 @@ const load = <T,>(key: string, empty: T): T => {
   }
 };
 
+const CHECK = "creative-git-ai-check";
+/** Whether an AI looks at each result first and has it made again. On unless switched off. */
+export const aiCheck = {
+  load: () => load<boolean>(CHECK, true),
+  save: (on: boolean) => localStorage.setItem(CHECK, String(on)),
+};
+
 export type Switches = Record<string, boolean>;
 export const switches = {
   load: () => load<Switches>(SWITCHES, {}),

@@ -42,8 +42,8 @@ export async function chosen(tx: Tx, who: Visitor, starter: Criterion[], ids: st
   const wanted = new Set(ids);
   const common = (await commonCriteria(tx, starter)).filter((c) => !(c.onlyWithBase && base === "mix"));
   return [
-    ...common.map((c) => ({ id: c.id, label: c.label, text: c.prompt || c.definition, personal: false })),
-    ...(await personalOf(tx, who)).map((p) => ({ id: p.id, label: p.text, text: p.text, personal: true })),
+    ...common.map((c) => ({ id: c.id, label: c.label, text: c.prompt || c.definition, personal: false, definition: c.definition, requirement: c.requirement })),
+    ...(await personalOf(tx, who)).map((p) => ({ id: p.id, label: p.text, text: p.text, personal: true, definition: p.text, requirement: "soft" as const })),
   ].filter((c) => wanted.has(c.id));
 }
 

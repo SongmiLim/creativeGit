@@ -1,0 +1,7 @@
+{
+  "version": "always-v0",
+  "description": "Asked in every AI check, in front of the criteria that were sent with the generation. [제안] Written by the coding agent.",
+  "criteria": [
+    {"id":"request_met","label":"요청과 피드백 반영","definition":"요청문과 사람이 남긴 피드백에서 부탁한 것이 모두 결과에 보이는가?","requirement":"hard"}
+  ]
+}

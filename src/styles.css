@@ -243,6 +243,7 @@ legend { font-size: 12px; font-weight: 600; padding: 0 4px; }
 .pre { white-space: pre-wrap; }
 .criterion { display: grid; gap: 6px; padding: 11px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
 .criterion:first-child { padding-top: 0; }
+.criterion .row > :not(b) { flex-shrink: 0; }
 .criterion p { color: var(--muted); }
 .criterion select { padding: 5px 8px; font-size: 12px; }
 .split { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }

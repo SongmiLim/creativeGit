@@ -117,10 +117,11 @@ test("an attempt gets the criteria that are switched on, and keeps their wording
   };
   const text = (id: string) => STARTER.find((c: any) => c.id === id).prompt;
   const first = await run({});
-  expect(first.job.criteria, "common first; unknown ones and other people's are left out").toEqual([text("shape_kept"), text("clean_result"), "그림자는 연하게"]);
+  const sent = ({ job }: { job: { criteria: { text: string }[] } }) => job.criteria.map((c) => c.text);
+  expect(sent(first), "common first; unknown ones and other people's are left out").toEqual([text("shape_kept"), text("clean_result"), "그림자는 연하게"]);
   expect(used(first.attempt)).toMatchObject([{ id: "shape_kept", label: "형태 유지", personal: false }, { id: "clean_result" }, { id: mine, personal: true }]);
   expect(first.attempt.parameters, "the generator's own parameters stay").toMatchObject({ base: "A", size: 1 });
-  expect((await run({ base: "mix" })).job.criteria, "nothing is kept as it was in a mix").toEqual([text("clean_result"), "그림자는 연하게"]);
+  expect(sent(await run({ base: "mix" })), "nothing is kept as it was in a mix").toEqual([text("clean_result"), "그림자는 연하게"]);
 
   await rubrics.removePersonal(ME, mine);
   await rubrics.save(OWNER, 1, [NEW], "", "Kim");

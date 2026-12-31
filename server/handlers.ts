@@ -1,10 +1,11 @@
 // Request handlers for /api. Standard Request/Response, used by Vercel (api/*.ts) and by the local
 // Vite server (vite.config.ts).
 import { cloudflareGenerator } from "./adapters/cloudflare.js";
+import { cloudflareEvaluator } from "./adapters/cloudflareVision.js";
 import { cloudflareProposer } from "./adapters/cloudflareText.js";
 import { mockAdapters } from "./adapters/mock.js";
 import { type Base, type Criterion, loadConfig, loadProposalConfig, type MergeConfig } from "./config.js";
-import { type Adapters, checkAdapters, type InputImage, type MergeRequest, type Plan, runEvaluation, runMerge } from "./engine.js";
+import { type Adapters, checkAdapters, type InputImage, type MergeRequest, type Question, runEvaluation, runMerge } from "./engine.js";
 import { badRequest, configError, ServerError } from "./errors.js";
 import { MemoryLimiter, type UsageLimiter } from "./limits.js";
 import { type ProposalInput, type Proposer, runProposal } from "./propose.js";
@@ -29,13 +30,15 @@ export function createHandlers({ root = process.cwd(), env = process.env, adapte
   const adapters: Adapters = {
     planner: { ...extra?.planner },
     generator: { mock: mock.generator, ...(account && token && { cloudflare: cloudflareGenerator(account, token) }), ...extra?.generator },
-    evaluator: { mock: mock.evaluator, ...extra?.evaluator },
+    evaluator: { mock: mock.evaluator, ...(account && token && { cloudflare: cloudflareEvaluator(account, token) }), ...extra?.evaluator },
   };
   const proposers: Record<string, Proposer> = { mock: mock.proposer, ...(account && token && { cloudflare: cloudflareProposer(account, token) }), ...extraProposers };
   const proposals: Record<Mode, string> = { mock: "propose-mock-v0", live: "propose-v2" };
-  const workflows: Record<Mode, string> = { mock: "mock-v0", live: env.CREATIVE_GIT_LIVE_WORKFLOW || "baseline-v2" };
+  const workflows: Record<Mode, string> = { mock: "mock-v0", live: env.CREATIVE_GIT_LIVE_WORKFLOW || "baseline-v3" };
   const dailyTotal = limit(env, "AI_DAILY_LIMIT", 60);
-  const usage = limiter ?? new MemoryLimiter(dailyTotal, limit(env, "AI_DAILY_LIMIT_PER_VISITOR", 10));
+  const perVisitor = limit(env, "AI_DAILY_LIMIT_PER_VISITOR", 20);
+  const generations = limiter ?? new MemoryLimiter(dailyTotal, perVisitor);
+  const checks = new MemoryLimiter(dailyTotal, perVisitor); // of their own, so that checking never uses up images
   const liveEnabled = dailyTotal > 0 && Boolean((account && token) || extra?.generator);
 
   const checkMode = (mode: unknown): Mode => {
@@ -49,7 +52,7 @@ export function createHandlers({ root = process.cwd(), env = process.env, adapte
     checkAdapters(adapters, loaded);
     return loaded;
   };
-  const takeCall = async (request: Request) => {
+  const takeCall = async (request: Request, usage: UsageLimiter = generations) => {
     const visitor = request.headers.get("x-real-ip") ?? "local"; // set by Vercel, not by the visitor
     const refusal = await usage.take(visitor);
     if (refusal) throw new ServerError(429, "daily_limit", refusal);
@@ -82,7 +85,7 @@ export function createHandlers({ root = process.cwd(), env = process.env, adapte
     status: route(async () => {
       const describe = (mode: Mode) => {
         const { workflow } = config(mode);
-        return { workflow: workflow.version, inputMaxSide: workflow.inputMaxSide, model: String(workflow.generator.parameters?.model ?? workflow.generator.adapter) };
+        return { workflow: workflow.version, inputMaxSide: workflow.inputMaxSide, model: String(workflow.generator.parameters?.model ?? workflow.generator.adapter), loop: workflow.loop ?? null };
       };
       return { mock: describe("mock"), live: liveEnabled ? describe("live") : null };
     }),
@@ -99,17 +102,16 @@ export function createHandlers({ root = process.cwd(), env = process.env, adapte
       return { ...rest, image: data, model: image.model, isMock: image.isMock, seed: image.seed, cost: image.cost, config: settings };
     }),
 
-    /** Judges one candidate against the workflow's rubric. The candidate is the last image. */
+    /** Judges one candidate against the workflow's rubric and the criteria it was made with. The candidate is the last image. */
     evaluate: route(async (request) => {
       const { fields, images } = await readForm(request);
       const settings = config(fields.mode);
       const candidate = images.pop();
       if (!candidate) throw badRequest("A candidate image is required.");
       const mergeRequest = parseRequest(fields, images, settings.workflow.inputMaxSide);
-      if (fields.mode === "live") await takeCall(request);
-      const plan = fields.plan && typeof fields.plan === "object" ? (fields.plan as Plan) : null;
-      const evaluation = await runEvaluation(adapters, settings, mergeRequest, candidate, plan);
-      return { rubricVersion: settings.rubric!.version, evaluatorModel: evaluation.model, isMock: evaluation.isMock, rows: evaluation.rows };
+      const questions = parseQuestions(fields.questions);
+      if (fields.mode === "live") await takeCall(request, checks);
+      return runEvaluation(adapters, settings, mergeRequest, candidate, questions);
     }),
 
     /** Proposes evaluation criteria from written feedback. Nothing is changed: a person decides. */
@@ -192,10 +194,17 @@ function parseProposal({ criteria, feedback, rejected = [] }: Fields): ProposalI
   return { criteria: criteria as Criterion[], feedback: feedback as ProposalInput["feedback"], rejected: rejected as string[] };
 }
 
+function parseQuestions(raw: unknown = []): Question[] {
+  const isText = (v: unknown, max: number) => typeof v === "string" && v.length <= max;
+  const ok = Array.isArray(raw) && raw.length <= 80 && raw.every((q) => isText(q?.id, 200) && isText(q.label, 300) && isText(q.definition, 300) && ["hard", "soft"].includes(q.requirement));
+  if (!ok) throw badRequest("The questions are not valid.");
+  return (raw as Question[]).map(({ id, label, definition, requirement }) => ({ id, label, definition, requirement }));
+}
+
 function parseRequest(fields: Fields, images: InputImage[], maxSide: number): MergeRequest {
   const { intent, base = "A", feedback = [], criteria = [], sequence = 0 } = fields;
   if (typeof intent !== "string" || !intent.trim() || intent.length > MAX_TEXT) throw badRequest("A와 B를 어떻게 합칠지 적어 주세요.");
-  if (!Array.isArray(feedback) || feedback.length > 20 || feedback.some((f) => typeof f !== "string" || f.length > MAX_TEXT)) throw badRequest("The feedback is not valid.");
+  if (!Array.isArray(feedback) || feedback.length > 40 || feedback.some((f) => typeof f !== "string" || f.length > MAX_TEXT)) throw badRequest("The feedback is not valid.");
   if (!Array.isArray(criteria) || criteria.length > 80 || criteria.some((c) => typeof c !== "string" || c.length > 300)) throw badRequest("The criteria are not valid.");
   if (base !== "A" && base !== "B" && base !== "mix") throw badRequest("Unknown base.");
   const roles = images.map((image) => image.role).join();

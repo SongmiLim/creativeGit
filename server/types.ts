@@ -1,8 +1,9 @@
 // Shapes shared by the server and the screens.
-import type { Criterion, MergeConfig, ProposalConfig } from "./config.js";
-import type { EvaluationRow } from "./engine.js";
+import type { Criterion, LoopSpec, MergeConfig, ProposalConfig } from "./config.js";
+import type { EvaluationRow, Question } from "./engine.js";
+import type { Note } from "./loop.js";
 
-export type { Criterion, EvaluationRow };
+export type { Criterion, EvaluationRow, LoopSpec, Note };
 
 export type Commit = {
   id: string;
@@ -66,7 +67,10 @@ export type Feedback = {
   createdAt: string;
 };
 
-export type Evaluation = { rubricVersion: string; evaluatorModel: string; isMock: boolean; rows: EvaluationRow[] };
+export type Evaluation = { rubricVersion: string; evaluatorModel: string; isMock: boolean; rows: EvaluationRow[];
+  criteria?: Question[] }; // what was asked; missing on demo evaluations from before the AI check
+/** Kept in `parameters.auto` of an attempt that the AI check asked for, not a person. */
+export type Auto = { first: string; round: number }; // first: the attempt that started the loop
 
 export type Mode = "mock" | "live";
 
@@ -123,7 +127,8 @@ export type Session = {
 export type PersonalCriterion = { id: string; text: string; author: string; feedbackId: string | null; createdAt: string };
 export type CriteriaState = { common: Criterion[]; personal: PersonalCriterion[]; isOwner: boolean };
 /** Kept in `parameters.criteria` of an attempt: exactly what was sent. */
-export type UsedCriterion = { id: string; label: string; text: string; personal: boolean };
+export type UsedCriterion = { id: string; label: string; text: string; personal: boolean;
+  definition?: string; requirement?: Criterion["requirement"] }; // for the AI check; missing on attempts from before it
 
 export type RubricVersion = {
   number: number;
@@ -182,6 +187,6 @@ export type ManageState = {
   isOwner: boolean;
 };
 
-export type ModeInfo = { workflow: string; inputMaxSide: number; model: string };
+export type ModeInfo = { workflow: string; inputMaxSide: number; model: string; loop?: LoopSpec | null };
 /** GET /api/status. `live` is null when the server has no AI credentials. */
 export type AppStatus = { mock: ModeInfo; live: ModeInfo | null };

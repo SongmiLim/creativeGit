@@ -3,7 +3,8 @@
 // The browser runs the AI steps (POST /api/merge, /api/evaluate) and reports back here: `begin`
 // before, `record` after. Neither touches commits or branches. Only `approve` does.
 import type { Base } from "../config.js";
-import type { Attempt, Criterion, FeedbackType, Judgment, Session, UsedCriterion, Verdict } from "../types.js";
+import { grade, notesFrom } from "../loop.js";
+import type { Attempt, Auto, Criterion, FeedbackType, Judgment, Note, Session, UsedCriterion, Verdict } from "../types.js";
 import { type Database, find, insert, newId, notFound, now, read, refuse, type Tx, update } from "./db.js";
 import {
   addBranch, addCommit, checkAuthor, editProject, getBranch, getCommit, headCommitId, moveBranch, type ProjectRow, requireAsset, setHead, viewProject, type Visitor,
@@ -99,7 +100,9 @@ export type BeginRequest = {
 };
 /** What the engine needs for this attempt. */
 export type Job = { base: Base; inputAssetIds: string[]; // the base first
-  userIntent: string; feedback: string[]; criteria: string[]; sequence: number; session: Session };
+  userIntent: string; feedback: string[]; // of the person
+  notes: string[]; // of the AI check
+  criteria: UsedCriterion[]; sequence: number; session: Session };
 
 /** What the browser may report about an attempt it ran. */
 export type Outcome = Partial<
@@ -108,6 +111,20 @@ export type Outcome = Partial<
 
 const written = (attempts: AttemptRow[]) =>
   attempts.flatMap((a) => a.feedback).filter((f) => f.type !== "judgment" && f.type !== "check").sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+
+const autoOf = (a: Attempt) => a.parameters?.auto as Auto | undefined;
+const notesOf = (a: Attempt) => (a.parameters?.notes as Note[] | undefined) ?? [];
+/** The finished images of the loop this attempt belongs to, oldest first. */
+const roundsOf = (attempts: AttemptRow[], attempt: AttemptRow) => {
+  const first = autoOf(attempt)?.first ?? attempt.id;
+  return attempts.filter((a) => a.status === "succeeded" && (a.id === first || autoOf(a)?.first === first));
+};
+const gradeOf = (a: Attempt) => (a.evaluation && a.config?.workflow.loop ? grade(a.evaluation, a.config.workflow.loop) : null);
+/** Passed ones first, then by score. Equal ones: the earlier. */
+const best = (rounds: AttemptRow[]) => {
+  const value = (a: AttemptRow) => { const g = gradeOf(a); return g ? g.percent + (g.passed ? 1000 : 0) : -1; };
+  return rounds.reduce<AttemptRow | undefined>((top, a) => (top && value(top) >= value(a) ? top : a), undefined);
+};
 
 /** The newest feedback that fits, oldest first. */
 function latest(entries: Attempt["feedback"]) {
@@ -170,6 +187,7 @@ export class Merges {
       let parentAttemptId: string | null = null;
       let repeatedAttemptId: string | null = null;
       let usedFeedbackIds: string[] = [];
+      let notes: Note[] = [];
       let criteria = mode === "regenerate" ? [] : await chosen(tx, who, this.starter, request.criteria ?? [], base);
       if (mode !== "initial" && !source) throw refuse("source_required", "먼저 시도를 골라 주세요.", 400);
       if (mode === "regenerate") {
@@ -177,6 +195,7 @@ export class Merges {
         ({ userIntent, parentAttemptId, usedFeedbackIds } = source!);
         base = (source!.parameters?.base as Base | undefined) ?? "A"; // attempts from before the choice existed
         criteria = (source!.parameters?.criteria as UsedCriterion[] | undefined) ?? [];
+        notes = notesOf(source!);
         repeatedAttemptId = source!.id;
       } else if (mode === "revise") {
         const text = checkText(request.feedback?.trim() ?? "");
@@ -190,21 +209,68 @@ export class Merges {
       }
       if (!userIntent) throw refuse("intent_required", "A와 B를 어떻게 합칠지 적어 주세요.", 400);
 
-      const attempts = await attemptsOf(tx, sessionId);
-      const all = attempts.flatMap((a) => a.feedback);
-      const feedback = usedFeedbackIds.map((id) => all.find((f) => f.id === id)!.text);
-      const sequence = attempts.filter((a) => a.status === "succeeded" && a.mode !== "import").length;
       const a = (await getCommit(tx, session.projectId, session.baseCommitId)).assetId;
       const b = (await getCommit(tx, session.projectId, session.incomingCommitId)).assetId;
       const inputAssetIds = [
         ...(base === "B" ? [b, a] : [a, b]),
         ...(parentAttemptId ? [(await getAttempt(tx, sessionId, parentAttemptId)).assetId!] : []),
       ];
-      await addAttempt(tx, session, { id: attemptId, mode, status: "running", userIntent, parentAttemptId, repeatedAttemptId, usedFeedbackIds, inputAssetIds, parameters: { base, criteria } });
-      await putSession(tx, sessionId, { status: "running", selectedAttemptId: attemptId });
-      return { base, inputAssetIds, userIntent, feedback, criteria: criteria.map((c) => c.text), sequence };
+      return this.run(tx, session, { id: attemptId, mode, userIntent, parentAttemptId, repeatedAttemptId, usedFeedbackIds, inputAssetIds, parameters: { base, criteria, ...(notes.length && { notes }) } });
     });
     return { ...job, session: await this.detail(who, sessionId) };
+  }
+
+  /** Records a running attempt and returns what the engine needs for it. */
+  private async run(tx: Tx, session: SessionRow, fields: Pick<Attempt, "id" | "mode" | "userIntent" | "usedFeedbackIds" | "inputAssetIds"> & Partial<Attempt>): Promise<Omit<Job, "session">> {
+    const attempts = await attemptsOf(tx, session.id);
+    const all = attempts.flatMap((a) => a.feedback);
+    await addAttempt(tx, session, { ...fields, status: "running" });
+    await putSession(tx, session.id, { status: "running", selectedAttemptId: fields.id });
+    const { base, criteria, notes = [] } = fields.parameters as { base: Base; criteria: UsedCriterion[]; notes?: Note[] };
+    return {
+      base, criteria, inputAssetIds: fields.inputAssetIds, userIntent: fields.userIntent, notes: notes.map((n) => n.text),
+      feedback: fields.usedFeedbackIds.map((id) => all.find((f) => f.id === id)!.text),
+      sequence: attempts.filter((a) => a.status === "succeeded" && a.mode !== "import").length,
+    };
+  }
+
+  /** After an attempt ended: shows the best image of its loop, or the error if there is none. */
+  private async settle(tx: Tx, sessionId: string, attemptId: string) {
+    const attempts = await attemptsOf(tx, sessionId);
+    const shown = best(roundsOf(attempts, attempts.find((a) => a.id === attemptId)!));
+    await putSession(tx, sessionId, shown ? { status: "review", selectedAttemptId: shown.id } : { status: "error" });
+  }
+
+  /**
+   * Stores the AI check of an image and ends its attempt. If the image is below the bar, the next try
+   * starts in the same step, from the same images, with the reasons as notes. The loop stops when an
+   * image passes, after `maxRetries`, or when a try was no better than those before. Nothing is approved here.
+   */
+  async advance(who: Visitor, sessionId: string, attemptId: string, outcome: Pick<Outcome, "evaluation" | "error" | "durationMs">, nextAttemptId: string): Promise<{ job: Job | null }> {
+    const job = await this.db.transaction(async (tx) => {
+      const { session } = await editSession(tx, who, sessionId);
+      const current = await getAttempt(tx, sessionId, attemptId);
+      if ((current.status !== "running" && current.status !== "cancelled") || !current.assetId || current.evaluation) throw refuse("already_finished", "이미 끝난 시도입니다.");
+      const stopped = current.status === "cancelled";
+      await putAttempt(tx, attemptId, { ...outcome, ...(!stopped && { status: "succeeded" }) });
+      if (stopped) return null;
+      const attempts = await attemptsOf(tx, sessionId);
+      const done = attempts.find((a) => a.id === attemptId)!;
+      const loop = done.config?.workflow.loop;
+      const result = gradeOf(done);
+      const { first, round } = autoOf(done) ?? { first: attemptId, round: 0 };
+      const earlier = roundsOf(attempts, done).filter((a) => a.id !== attemptId).map((a) => gradeOf(a)?.percent ?? 0);
+      const notes = done.evaluation ? notesFrom(done.evaluation, notesOf(done)) : [];
+      const again = loop && result && !result.passed && round < loop.maxRetries && notes.length && earlier.every((percent) => percent < result.percent) && attempts.length < MAX_ATTEMPTS;
+      if (!again) {
+        await this.settle(tx, sessionId, attemptId);
+        return null;
+      }
+      const { userIntent, parentAttemptId, usedFeedbackIds, inputAssetIds } = done;
+      const { base = "A", criteria = [] } = done.parameters ?? {};
+      return this.run(tx, session, { id: nextAttemptId, mode: "revise", userIntent, parentAttemptId, usedFeedbackIds, inputAssetIds, parameters: { base, criteria, notes, auto: { first, round: round + 1 } } });
+    });
+    return { job: job && { ...job, session: await this.detail(who, sessionId) } };
   }
 
   /**
@@ -227,7 +293,7 @@ export class Merges {
       await putAttempt(tx, attemptId, {
         ...outcome, ...(outcome.parameters && { parameters: { ...outcome.parameters, ...current.parameters } }), ...(finishes && { status: finalStatus }),
       });
-      if (finishes) await putSession(tx, sessionId, { status: finalStatus === "succeeded" ? "review" : "error" });
+      if (finishes) await this.settle(tx, sessionId, attemptId);
     });
     return this.detail(who, sessionId);
   }
@@ -246,7 +312,7 @@ export class Merges {
         status: hasImage ? "succeeded" : "failed",
         error: hasImage ? "평가가 끝나기 전에 페이지가 닫혔습니다. 이미지는 저장됐습니다." : "생성이 끝나기 전에 페이지가 닫혔습니다.",
       });
-      await putSession(tx, sessionId, { status: hasImage ? "review" : "error" });
+      await this.settle(tx, sessionId, attemptId);
     });
   }
 
@@ -286,7 +352,7 @@ export class Merges {
     await this.db.transaction(async (tx) => {
       await openSession(tx, who, sessionId);
       const attempt = await getAttempt(tx, sessionId, attemptId);
-      if (!attempt.config?.rubric?.criteria.some((c) => c.id === criterionId)) throw notFound("평가 항목");
+      if (![...(attempt.evaluation?.criteria ?? []), ...(attempt.config?.rubric?.criteria ?? [])].some((c) => c.id === criterionId)) throw notFound("평가 항목");
       const entry = { id: newId(), type: "judgment" as const, criterionId, judgment, text: "", createdAt: now() };
       await putAttempt(tx, attemptId, { feedback: [...attempt.feedback, entry] });
     });

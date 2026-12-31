@@ -1,5 +1,6 @@
 // Turns records into files. Copies recorded values only; it computes no quality scores.
-import type { Attempt, Criterion, FeedbackEntry, RepoState, Session, UsedCriterion } from "../types";
+import { grade, MAX_SCORE } from "../../server/loop";
+import type { Attempt, Criterion, FeedbackEntry, Note, RepoState, Session, UsedCriterion } from "../types";
 import { formatDate, SESSION_LABEL } from "../util";
 
 export type Table = { head: string[]; rows: unknown[][] };
@@ -13,6 +14,9 @@ const JUDGMENT = { agree: "동의", disagree: "동의 안 함", unsure: "모르�
 const quote = (text: string) => (text || "(비어 있음)").split("\n").map((line) => `> ${line}`).join("\n");
 const source = (a: Attempt) => (a.isMock ? "예시 이미지 (AI가 만든 결과가 아님)" : a.mode === "import" ? "가져온 이미지" : (a.model ?? "없음"));
 const sent = (a: Attempt) => ((a.parameters?.criteria ?? []) as UsedCriterion[]).map((c) => (c.personal ? `${c.label} (내 기준)` : c.label)).join(", ");
+const percent = (a: Attempt) => (a.evaluation && a.config?.workflow.loop ? (grade(a.evaluation, a.config.workflow.loop)?.percent ?? "") : "");
+const notes = (a: Attempt) => ((a.parameters?.notes ?? []) as Note[]).map((n) => n.text);
+const mode = (a: Attempt) => (a.parameters?.auto ? "AI가 다시" : MODE[a.mode]);
 const written = (a: Attempt) => a.feedback.filter((f) => f.type !== "check" && f.type !== "judgment").map((f) => f.text);
 
 /** For Excel. The BOM keeps Korean readable. */
@@ -44,9 +48,10 @@ export const criteriaTable = (criteria: Criterion[]): Table => ({
 
 /** One row per attempt. */
 export const attemptTable = (sessions: Session[]): Table => ({
-  head: ["A", "B", "결과 번호", "날짜", "방법", "상태", "바탕", "요청문", "보낸 기준", "이 결과에 남긴 피드백", "만든 것", "걸린 시간(초)", "결정한 결과", "오류"],
+  head: ["A", "B", "결과 번호", "날짜", "방법", "상태", "바탕", "요청문", "보낸 기준", "AI가 고치라고 한 점", "AI 점수", "AI가 찾은 문제", "이 결과에 남긴 피드백", "만든 것", "걸린 시간(초)", "결정한 결과", "오류"],
   rows: sessions.flatMap((s) => s.attempts.map((a) => [
-    s.base.message, s.incoming.message, a.number, formatDate(a.createdAt), MODE[a.mode], STATUS[a.status], a.parameters?.base, a.userIntent, sent(a),
+    s.base.message, s.incoming.message, a.number, formatDate(a.createdAt), mode(a), STATUS[a.status], a.parameters?.base, a.userIntent, sent(a), notes(a).join("\n"), percent(a),
+    (a.evaluation?.rows ?? []).filter((r) => r.verdict === "needs_revision").map((r) => r.evidence).join("\n"),
     written(a).join("\n"), source(a), a.durationMs === null ? "" : (a.durationMs / 1000).toFixed(1), s.status === "approved" && s.selectedAttemptId === a.id ? "예" : "", a.error,
   ])),
 });
@@ -62,9 +67,10 @@ export function sessionMarkdown(s: Session): string {
   ];
   const number = (id: string) => s.attempts.find((a) => a.id === id)?.number;
   for (const a of s.attempts) {
-    out.push(`## ${a.number}번 결과 (${MODE[a.mode]}, ${STATUS[a.status]})`, "", `- 만든 것: ${source(a)}`);
+    out.push(`## ${a.number}번 결과 (${mode(a)}, ${STATUS[a.status]})`, "", `- 만든 것: ${source(a)}`);
     if (a.parameters?.base) out.push(`- 바탕: ${a.parameters.base === "mix" ? "둘을 섞기" : a.parameters.base}`);
     if (sent(a)) out.push(`- 보낸 기준: ${sent(a)}`);
+    if (notes(a).length) out.push(`- AI가 고치라고 한 점: ${notes(a).join(" / ")}`);
     if (a.parentAttemptId) out.push(`- ${number(a.parentAttemptId)}번 결과에서 이어서 고침`);
     if (a.repeatedAttemptId) out.push(`- ${number(a.repeatedAttemptId)}번 결과와 같은 조건`);
     if (a.config) {
@@ -76,10 +82,10 @@ export function sessionMarkdown(s: Session): string {
     if (a.error) out.push(`- 오류: ${a.error}`);
     if (a.actualPrompt) out.push("", "AI에게 보낸 글:", "", quote(a.actualPrompt));
     if (a.evaluation) {
-      out.push("", `평가 (${a.evaluation.isMock ? "예시, 실제 평가가 아님" : "AI"}):`, "");
+      out.push("", `평가 (${a.evaluation.isMock ? "예시, 실제 평가가 아님" : `AI ${a.evaluation.evaluatorModel}${percent(a) === "" ? "" : `, ${percent(a)}점`}`}):`, "");
       for (const row of a.evaluation.rows) {
-        const label = a.config?.rubric?.criteria.find((c) => c.id === row.criterionId)?.label ?? row.criterionId;
-        out.push(`- ${label}: ${VERDICT[row.verdict]}${row.score ? ` ${row.score}/5` : ""}. ${row.evidence}`);
+        const label = [...(a.evaluation.criteria ?? []), ...(a.config?.rubric?.criteria ?? [])].find((c) => c.id === row.criterionId)?.label ?? row.criterionId;
+        out.push(`- ${label}: ${VERDICT[row.verdict]}${row.score === undefined ? "" : ` ${row.score}/${MAX_SCORE}`}. ${row.evidence}`);
       }
     }
     if (a.feedback.length) out.push("", "사람의 피드백:", "");

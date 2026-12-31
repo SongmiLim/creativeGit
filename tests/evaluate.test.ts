@@ -1,0 +1,98 @@
+import { afterEach, expect, test, vi } from "vitest";
+import { cloudflareEvaluator } from "../server/adapters/cloudflareVision";
+import type { InputImage, Question } from "../server/engine";
+import { readRows } from "../server/evaluate";
+import { createHandlers } from "../server/handlers";
+import { grade, notesFrom } from "../server/loop";
+import { pngBytes } from "./store/helpers";
+
+afterEach(() => vi.restoreAllMocks());
+const questions: Question[] = [
+  { id: "request_met", label: "요청", definition: "요청이 보이는가?", requirement: "hard" },
+  { id: "shadow", label: "그림자", definition: "그림자가 맞는가?", requirement: "soft" },
+];
+const answers = (...scores: number[]) => ({ answers: scores.map((score, i) => ({ id: `C${i + 1}`, evidence: " 보임\n", score, fix: score < 2 ? `Fix ${i + 1}` : "ignored" })) });
+const evaluation = (...scores: number[]) => ({ rubricVersion: "r", evaluatorModel: "m", isMock: false, criteria: questions, rows: readRows(answers(...scores), questions)! });
+
+test("answers become rows; unknown ids, scores and skipped questions never count", () => {
+  expect(readRows(answers(0, 2), questions)).toEqual([
+    { criterionId: "request_met", verdict: "needs_revision", evidence: "보임", score: 0, suggestedChange: "Fix 1" }, { criterionId: "shadow", verdict: "pass", evidence: "보임", score: 2 },
+  ]);
+  expect(readRows({ answers: [{ id: "C2", evidence: "x", score: 1, fix: "" }, { id: "C9", score: 2 }] }, questions)).toEqual([
+    { criterionId: "request_met", verdict: "uncertain", evidence: "" }, { criterionId: "shadow", verdict: "needs_revision", evidence: "x", score: 1 },
+  ]);
+  for (const bad of [null, "x", {}, { answers: "x" }, { answers: [] }, answers(-1, 7)]) expect(readRows(bad, questions)).toBeNull();
+});
+
+test("a hard criterion at 0 fails whatever the total; what cannot be judged is left out", () => {
+  expect(grade(evaluation(2, 2), { passPercent: 80 })).toEqual({ percent: 100, failed: [], passed: true });
+  expect(grade(evaluation(2, 0), { passPercent: 50 })).toEqual({ percent: 50, failed: [], passed: true }); // soft
+  expect(grade(evaluation(0, 2), { passPercent: 50 })).toEqual({ percent: 50, failed: ["request_met"], passed: false });
+  expect(grade(evaluation(2, 1), { passPercent: 80 })).toMatchObject({ percent: 75, passed: false });
+  expect(grade(evaluation(2, -1), { passPercent: 80 })).toMatchObject({ percent: 100, passed: true });
+  expect(grade({ ...evaluation(2, 2), rows: [] }, { passPercent: 80 })).toBeNull();
+});
+
+test("notes keep earlier reasons, newest per criterion, worst first", () => {
+  const first = notesFrom(evaluation(1, 0), []);
+  expect(first.map((n) => n.text)).toEqual(["Fix 2", "Fix 1"]);
+  expect(notesFrom(evaluation(2, 1), [{ criterionId: "request_met", text: "Old 1" }, { criterionId: "shadow", text: "Old 2" }])).toEqual([{ criterionId: "shadow", text: "Fix 2" }, { criterionId: "request_met", text: "Old 1" }]);
+});
+
+// --- the provider is faked; no test calls it ---
+
+const images = (["A", "B", "candidate"] as const).map((role): InputImage => ({ role, assetId: role, data: pngBytes(), width: 64, height: 64 }));
+const reply = (content: unknown) => Response.json({ success: true, result: { choices: [{ message: { content } }] } });
+const parameters = { model: "@cf/google/x" };
+
+test("the model sees A, B and RESULT, then the questions, and answers in a fixed shape", async () => {
+  const fetcher = vi.fn<typeof fetch>(async () => reply("```json\n" + JSON.stringify(answers(2, 1)) + "\n```"));
+  const result = await cloudflareEvaluator("acct", "secret", fetcher).evaluate("the prompt", images, questions, parameters);
+  expect(result).toMatchObject({ model: "@cf/google/x", isMock: false, rows: [{ score: 2 }, { score: 1 }] });
+  const body = JSON.parse(String(fetcher.mock.calls[0]![1]!.body));
+  expect(body.messages[0].content.map((c: any) => c.text ?? c.type)).toEqual(["A:", "image_url", "B:", "image_url", "RESULT:", "image_url", "the prompt"]);
+  expect(body.response_format.json_schema.schema.properties.answers).toMatchObject({ minItems: 2, maxItems: 2 });
+});
+
+test("a badly shaped answer is asked for once more, if there is time; other failures never are", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const twice = vi.fn<typeof fetch>().mockResolvedValueOnce(reply("no")).mockResolvedValueOnce(reply(answers(2, 2)));
+  expect((await cloudflareEvaluator("a", "t", twice).evaluate("p", images, questions, parameters)).rows).toHaveLength(2);
+  const never = vi.fn<typeof fetch>(async () => reply("no"));
+  await expect(cloudflareEvaluator("a", "t", never).evaluate("p", images, questions, parameters)).rejects.toThrow("정해진 형식");
+  expect(never).toHaveBeenCalledTimes(2);
+  let clock = 0;
+  const slow = vi.fn<typeof fetch>(async () => { clock += 40_000; return reply("no"); });
+  await expect(cloudflareEvaluator("a", "t", slow, () => clock).evaluate("p", images, questions, parameters)).rejects.toThrow("정해진 형식");
+  expect(slow).toHaveBeenCalledTimes(1);
+  const quota = vi.fn<typeof fetch>(async () => Response.json({ errors: [{ code: 3036 }] }, { status: 429 }));
+  await expect(cloudflareEvaluator("a", "t", quota).evaluate("p", images, questions, parameters)).rejects.toThrow("무료 AI 한도");
+  expect(quota).toHaveBeenCalledTimes(1);
+});
+
+test("the live workflow asks its own question first, then the criteria that were sent, with text only as data", async () => {
+  const evaluate = vi.fn(async (_prompt: string, _images: InputImage[], list: Question[]) => ({ rows: readRows(answers(...list.map(() => 2)), list)!, model: "fake", isMock: false }));
+  const server = createHandlers({ env: { CLOUDFLARE_ACCOUNT_ID: "a", CLOUDFLARE_API_TOKEN: "t", AI_DAILY_LIMIT_PER_VISITOR: "3" }, adapters: { evaluator: { cloudflare: { evaluate } } } });
+  const post = (fields: object) => {
+    const form = new FormData();
+    const roles = ["B", "A", "candidate"];
+    form.append("request", JSON.stringify({ mode: "live", intent: "{{criteria}} \"quoted\"", base: "B", feedback: ["더 붉게"], questions: [questions[1]], images: roles.map((role) => ({ role, assetId: role })), ...fields }));
+    roles.forEach((_, i) => form.append(`image_${i}`, new Blob([pngBytes()])));
+    return server.evaluate(new Request("http://x/api/evaluate", { method: "POST", body: form }));
+  };
+  const body: any = await (await post({})).json();
+  expect(body).toMatchObject({ rubricVersion: "always-v0", evaluatorModel: "fake", criteria: [{ id: "request_met" }, { id: "shadow" }] });
+  const [prompt, sent] = evaluate.mock.calls[0]!;
+  expect(sent.map((i) => i.role)).toEqual(["A", "B", "candidate"]);
+  expect(prompt).toContain('"{{criteria}} \\"quoted\\""');
+  expect(prompt).toContain("B was the starting picture");
+  expect(prompt).toContain('- "더 붉게"');
+  expect(prompt).toContain("C2. 그림자가 맞는가?");
+  await post({ base: "mix", images: ["A", "B", "candidate"].map((role) => ({ role, assetId: role })), feedback: [] });
+  expect(evaluate.mock.calls[1]![0]).toContain("combines features of both");
+  expect(evaluate.mock.calls[1]![0]).not.toContain("notes about earlier results");
+  expect((await post({ questions: "x" })).status).toBe(400);
+  expect((await post({})).status).toBe(200);
+  expect((await post({})).status).toBe(429); // checks have a limit of their own
+  expect(evaluate).toHaveBeenCalledTimes(3);
+});
