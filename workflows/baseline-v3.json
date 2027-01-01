@@ -1,6 +1,6 @@
 {
   "version": "baseline-v3",
-  "description": "Like baseline-v2, plus an AI check before the person sees the result. Until an image reaches `passPercent`, it is made again from the originals with the reasons as notes, at most `maxRetries` times. Three judges check each image in separate conversations and the lowest score counts; a judge can have its own `parameters`, such as another model. The owner chose 95; 5 keeps one request within the free daily quota.",
+  "description": "Like baseline-v2, plus an AI check before the person sees the result. Until an image reaches `passPercent`, it is made again from the originals with the reasons as notes, at most `maxRetries` times. Three judges check each image in separate conversations and the lowest score counts; a judge can have its own `parameters`, such as another model. The owner chose 95 and at most 3 images, so that the free daily quota lasts for several requests.",
   "inputMaxSide": 496,
   "planner": null,
   "generator": {
@@ -18,7 +18,7 @@
       { "name": "전체", "focus": "judge-whole" }
     ]
   },
-  "loop": { "maxRetries": 5, "passPercent": 95 },
+  "loop": { "maxRetries": 2, "passPercent": 95 },
   "prompt": "baseline-v3",
   "rubric": "always-v0"
 }
