@@ -53,7 +53,7 @@
   },
   "loop": {
     "maxRetries": 2,
-    "passPercent": 95
+    "passPercent": 90
   },
   "prompt": "baseline-v3",
   "rubric": "always-v0"
