@@ -109,3 +109,37 @@ test("the live workflow asks its own question first, then the criteria that were
   expect((await post({})).status).toBe(429); // checks have a limit of their own
   expect(evaluate).toHaveBeenCalledTimes(9);
 });
+
+test("a browser that accepts lines hears each judge as soon as it is done, and an error is the last line", async () => {
+  const waiting: ((rows: ReturnType<typeof readRows>) => void)[] = [];
+  const evaluate = vi.fn((_: string, _images: InputImage[], asked: Question[]) => new Promise<any>((resolve, reject) => waiting.push((rows) => rows ? resolve({ rows, model: "fake", isMock: false }) : reject(new Error("secret detail")))).then((a) => ({ ...a, asked })));
+  const server = createHandlers({ env: { CLOUDFLARE_ACCOUNT_ID: "a", CLOUDFLARE_API_TOKEN: "t" }, adapters: { evaluator: { cloudflare: { evaluate } } } });
+  const open = async () => {
+    waiting.length = 0;
+    const form = new FormData();
+    const roles = ["A", "B", "candidate"];
+    form.append("request", JSON.stringify({ mode: "live", intent: "x", base: "A", feedback: [], questions: [], images: roles.map((role) => ({ role, assetId: role })) }));
+    roles.forEach((_, i) => form.append(`image_${i}`, new Blob([pngBytes()])));
+    const response = await server.evaluate(new Request("http://x/api/evaluate", { method: "POST", body: form, headers: { Accept: "application/x-ndjson" } }));
+    const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+    await vi.waitFor(() => expect(waiting).toHaveLength(3));
+    return async () => JSON.parse((await reader.read()).value!);
+  };
+  const asked: Question[] = [{ id: "request_met", label: "", definition: "", requirement: "hard" }, { id: "source_kept", label: "", definition: "", requirement: "hard" }];
+  const rows = (...scores: number[]) => readRows(answers(...scores), asked);
+
+  const next = await open();
+  waiting[2]!(rows(2, 1));
+  expect(await next()).toEqual({ judge: { name: "전체", percent: 75, worst: "보임" } }); // the other two are still at work
+  waiting[0]!(null);
+  expect(await next()).toEqual({ judge: { name: "물건", percent: null, error: "답하지 못했습니다." } });
+  waiting[1]!(rows(2, 2));
+  expect(await next()).toEqual({ judge: { name: "배경과 빛", percent: 100 } });
+  expect((await next()).result).toMatchObject({ rows: [{ score: 2 }, { score: 1 }], judges: [{ name: "물건" }, { name: "배경과 빛" }, { name: "전체" }] });
+
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const failing = await open();
+  for (const end of waiting) end(null);
+  for (let i = 0; i < 3; i++) expect((await failing()).judge.error).toBe("답하지 못했습니다.");
+  expect((await failing()).error.code).toBe("server_error");
+});

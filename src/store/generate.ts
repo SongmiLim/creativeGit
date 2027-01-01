@@ -5,6 +5,7 @@ import type { Mode, Session } from "../types";
 import { type Decoder, prepareAsset } from "./assets";
 import { AppError, call, nickname, uploadAsset } from "./client";
 import type { EngineClient, ImageInput } from "./engineClient";
+import { judging } from "./judging";
 
 export type GenerateRequest = Omit<BeginRequest, "attemptId" | "author"> & { engine: Mode; aiCheck: boolean };
 
@@ -101,7 +102,7 @@ async function run({ base, inputAssetIds, userIntent, feedback, notes, criteria,
     const questions = criteria.map(({ id, label, text, definition = text, requirement = "soft" as const }) => ({ id, label, definition, requirement }));
     try {
       const candidate = await shrink("candidate", asset.id, asset.blob, info.inputMaxSide);
-      checked = { evaluation: await client.evaluate({ ...input, images: [...images, candidate], questions }) };
+      checked = { evaluation: await client.evaluate({ ...input, images: [...images, candidate], questions }, (report) => judging.add(attemptId, report)) };
     } catch (error) {
       checked = { error: `AI가 확인하지 못했습니다: ${(error as Error).message}` };
     }
@@ -112,6 +113,7 @@ async function run({ base, inputAssetIds, userIntent, feedback, notes, criteria,
   const nextAttemptId = newId();
   await hold(sessionId, nextAttemptId, async () => {
     const { job } = await call("advance", { sessionId, attemptId, outcome: timed(checked), nextAttemptId });
+    judging.clear(attemptId);
     if (job) await run(job, nextAttemptId, tools);
   });
 }

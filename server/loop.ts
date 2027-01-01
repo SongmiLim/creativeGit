@@ -9,7 +9,7 @@ const HARD_WEIGHT = 2; // a small flaw in a "hard" criterion costs twice as much
 
 export type Grade = { percent: number; failed: string[]; passed: boolean }; // failed: "hard" criteria that scored 0
 /** Null: nothing was scored, so there is nothing to decide on. */
-export function grade({ rows, criteria = [] }: Evaluation, { passPercent }: Pick<LoopSpec, "passPercent">): Grade | null {
+export function grade({ rows, criteria = [] }: Pick<Evaluation, "rows" | "criteria">, { passPercent }: Pick<LoopSpec, "passPercent">): Grade | null {
   const scored = rows.filter((row) => row.score !== undefined);
   if (!scored.length) return null;
   const isHard = (row: { criterionId: string }) => criteria.find((c) => c.id === row.criterionId)?.requirement === "hard";

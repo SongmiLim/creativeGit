@@ -8,10 +8,14 @@ import { type Base, type Criterion, loadConfig, loadProposalConfig, type MergeCo
 import { type Adapters, checkAdapters, type InputImage, type MergeRequest, type Question, runEvaluation, runMerge } from "./engine.js";
 import { badRequest, configError, ServerError } from "./errors.js";
 import { MemoryLimiter, type UsageLimiter } from "./limits.js";
+import { grade, MAX_SCORE } from "./loop.js";
 import { type ProposalInput, type Proposer, runProposal } from "./propose.js";
 
 type Env = Record<string, string | undefined>;
 export type Mode = "mock" | "live";
+/** Sent while the other judges are still at work. worst: what it found most lacking. */
+export type JudgeReport = { name: string; percent: number | null; worst?: string; error?: string };
+export const LINES = "application/x-ndjson"; // one JSON value per line, each sent as soon as it is known
 type Options = { root?: string; env?: Env; adapters?: Partial<Adapters>; proposers?: Record<string, Proposer>; limiter?: UsageLimiter; mockDelayMs?: number; usesToday?: (model: string) => Promise<number> };
 
 const MAX_TEXT = 4000;
@@ -102,7 +106,10 @@ export function createHandlers({ root = process.cwd(), env = process.env, adapte
       return { ...rest, image: data, model: image.model, isMock: image.isMock, seed: image.seed, cost: image.cost, config: settings };
     }),
 
-    /** Judges one candidate against the workflow's rubric and the criteria it was made with. The candidate is the last image. */
+    /**
+     * Judges one candidate against the workflow's rubric and the criteria it was made with. The candidate is the last image.
+     * A browser that accepts LINES gets { judge } for each judge and then { result } or { error }.
+     */
     evaluate: route(async (request) => {
       const { fields, images } = await readForm(request);
       const settings = config(fields.mode);
@@ -111,7 +118,11 @@ export function createHandlers({ root = process.cwd(), env = process.env, adapte
       const mergeRequest = parseRequest(fields, images, settings.workflow.inputMaxSide);
       const questions = parseQuestions(fields.questions);
       if (fields.mode === "live") await takeCall(request, checks);
-      return runEvaluation(adapters, settings, mergeRequest, candidate, questions);
+      const judge = (report?: (judge: JudgeReport) => void) => runEvaluation(adapters, settings, mergeRequest, candidate, questions, report && (({ name, rows, error }, criteria) => {
+        const worst = rows.filter((row) => row.score !== undefined && row.score < MAX_SCORE).sort((a, b) => a.score! - b.score!)[0]?.evidence;
+        report({ name, percent: grade({ rows, criteria }, { passPercent: 100 })?.percent ?? null, worst, error });
+      }));
+      return request.headers.get("accept") === LINES ? lines((send) => judge((report) => send({ judge: report }))) : judge();
     }),
 
     /** Proposes evaluation criteria from written feedback. Nothing is changed: a person decides. */
@@ -127,6 +138,35 @@ export function createHandlers({ root = process.cwd(), env = process.env, adapte
   };
 }
 
+/** Answers in lines. The status is sent first, so a later failure is a line too. */
+function lines(work: (send: (line: unknown) => void) => Promise<unknown>): Response {
+  const encoder = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const send = (line: unknown) => {
+        try {
+          controller.enqueue(encoder.encode(`${JSON.stringify(line)}\n`));
+        } catch {
+          // The browser has left.
+        }
+      };
+      await work(send).then((result) => send({ result }), (error) => send({ error: explain(error) }));
+      try {
+        controller.close();
+      } catch {
+        // The browser has left.
+      }
+    },
+  });
+  return new Response(body, { headers: { "Content-Type": LINES, "Cache-Control": "no-store" } });
+}
+
+function explain(error: unknown): { code: string; message: string } {
+  if (error instanceof ServerError) return { code: error.code, message: error.message };
+  console.error(error); // details stay in the server log
+  return { code: "server_error", message: "서버에 문제가 생겼습니다. 잠시 후 다시 시도해 주세요." };
+}
+
 export function route(handle: (request: Request) => Promise<unknown>) {
   return async (request: Request): Promise<Response> => {
     try {
@@ -134,11 +174,10 @@ export function route(handle: (request: Request) => Promise<unknown>) {
       const origin = request.headers.get("origin");
       const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
       if (origin && host && URL.parse(origin)?.host !== host) throw new ServerError(403, "bad_origin", "허용되지 않은 요청입니다.");
-      return Response.json(await handle(request), { headers: { "Cache-Control": "no-store" } });
+      const answer = await handle(request);
+      return answer instanceof Response ? answer : Response.json(answer, { headers: { "Cache-Control": "no-store" } });
     } catch (error) {
-      if (error instanceof ServerError) return Response.json({ code: error.code, message: error.message }, { status: error.status });
-      console.error(error); // details stay in the server log
-      return Response.json({ code: "server_error", message: "서버에 문제가 생겼습니다. 잠시 후 다시 시도해 주세요." }, { status: 500 });
+      return Response.json(explain(error), { status: error instanceof ServerError ? error.status : 500 });
     }
   };
 }
