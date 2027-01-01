@@ -1,9 +1,11 @@
+import { deflateSync } from "node:zlib";
 import { afterEach, expect, test, vi } from "vitest";
 import { cloudflareEvaluator } from "../server/adapters/cloudflareVision";
 import type { InputImage, Question } from "../server/engine";
-import { readRows, strictest } from "../server/evaluate";
+import { pixelRows, readRows, strictest, withMeasured } from "../server/evaluate";
 import { createHandlers } from "../server/handlers";
 import { grade, notesFrom } from "../server/loop";
+import { changedArea } from "../server/pixels";
 import { pngBytes } from "./store/helpers";
 
 afterEach(() => vi.restoreAllMocks());
@@ -142,4 +144,70 @@ test("a browser that accepts lines hears each judge as soon as it is done, and a
   for (const end of waiting) end(null);
   for (let i = 0; i < 3; i++) expect((await failing()).judge.error).toBe("답하지 못했습니다.");
   expect((await failing()).error.code).toBe("server_error");
+});
+
+// --- what code measures ---
+
+const SIZE = 128;
+/** A PNG as a browser would write it. `paint` gives the color of each pixel. */
+function picture(paint: (x: number, y: number) => number[], width = SIZE, height = SIZE, filter = 0): Uint8Array {
+  const chunk = (name: string, data: Uint8Array) => {
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(data.length);
+    head.write(name, 4, "latin1");
+    return Buffer.concat([head, data, Buffer.alloc(4)]);
+  };
+  const raw = Buffer.alloc((width * 4 + 1) * height);
+  for (let y = 0; y < height; y++) {
+    raw[y * (width * 4 + 1)] = filter;
+    for (let x = 0; x < width; x++) {
+      const [now, left] = [[...paint(x, y), 255], x && filter ? [...paint(x - 1, y), 255] : [0, 0, 0, 0]];
+      for (let c = 0; c < 4; c++) raw[y * (width * 4 + 1) + 1 + x * 4 + c] = now[c]! - left[c]!;
+    }
+  }
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(width);
+  head.writeUInt32BE(height, 4);
+  head.set([8, 6], 8);
+  return new Uint8Array(Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", head), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]));
+}
+const scene = (x: number, y: number) => [60 + x, 60 + y, 120];
+const withObject = (share: number, rest = (color: number[]) => color) => (x: number, y: number) =>
+  Math.max(Math.abs(x - SIZE / 2), Math.abs(y - SIZE / 2)) < (SIZE * Math.sqrt(share)) / 2 ? [250, 20, 20] : rest(scene(x, y));
+
+test("the change is measured outside the added object, however big it is", () => {
+  const original = picture(scene);
+  expect(changedArea(original, picture(scene, SIZE, SIZE, 1))).toBe(0); // another way to write the same pixels
+  for (const share of [0.05, 0.2, 0.5]) expect(changedArea(original, picture(withObject(share)))).toBe(0);
+  expect(changedArea(original, picture(withObject(0.2, (color) => color.map((v) => v * 0.75))))).toBeGreaterThan(80); // the whole room became darker
+  expect(changedArea(original, picture((x, y) => scene(x, y).map((v) => v + 3)))).toBe(0); // too little to see
+  expect(changedArea(original, picture(scene, SIZE, SIZE / 2))).toBeNull(); // another shape
+  expect(changedArea(original, pngBytes())).toBeNull(); // not readable: the judges decide alone
+});
+
+test("the lower of the code's score and the middle judge counts, only when the request is about objects", async () => {
+  const kept = { name: "code", criteria: ["shadow"], same: 15, near: 35, fix: "Keep it." };
+  expect([0, 15, 16, 35, 36].map((share) => pixelRows(share, kept, questions)[0]!.score)).toEqual([2, 2, 1, 1, 0]);
+  const judge = (score: number) => readRows(answers(2, score), questions)!;
+  const code = (share: number) => pixelRows(share, kept, questions)[0]!;
+  expect(withMeasured(code(5), [judge(2), judge(0), judge(2)]).score).toBe(2); // one judge alone is mistaken
+  expect(withMeasured(code(60), [judge(2), judge(2), judge(2)])).toMatchObject({ score: 0, suggestedChange: "Keep it." }); // all judges overlook it
+  expect(withMeasured(code(5), [judge(0), judge(1), judge(2)])).toMatchObject({ score: 1, suggestedChange: "Fix 2" });
+
+  let onlyObjects = true;
+  const evaluate = vi.fn(async (_p: string, _i: InputImage[], list: Question[]) => ({ rows: readRows(answers(...list.map(() => 2)), list)!, model: "fake", isMock: false, onlyObjects }));
+  const server = createHandlers({ env: { CLOUDFLARE_ACCOUNT_ID: "a", CLOUDFLARE_API_TOKEN: "t" }, adapters: { evaluator: { cloudflare: { evaluate } } } });
+  const check = async (base: string): Promise<any> => {
+    const form = new FormData();
+    const files = [picture(scene), picture(() => [0, 0, 0]), picture((x, y) => scene(x, y).map((v) => v * 0.6))];
+    form.append("request", JSON.stringify({ mode: "live", intent: "x", base, feedback: [], questions: [{ ...questions[1], id: "color_kept" }], images: ["A", "B", "candidate"].map((role) => ({ role, assetId: role })) }));
+    files.forEach((file, i) => form.append(`image_${i}`, new Blob([file as Uint8Array<ArrayBuffer>])));
+    return (await server.evaluate(new Request("http://x/api/evaluate", { method: "POST", body: form }))).json();
+  };
+  const first = await check("A");
+  expect(first.judges.map((j: any) => j.name)).toEqual(["원본 비교", "물건", "배경과 빛", "전체"]);
+  expect(first.rows.map((r: any) => r.score)).toEqual([2, 2, 0]);
+  expect((await check("mix")).rows.map((r: any) => r.score)).toEqual([2, 2, 2]);
+  onlyObjects = false; // "make it night"
+  expect((await check("A")).judges).toHaveLength(3);
 });

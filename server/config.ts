@@ -9,6 +9,8 @@ export type StepSpec = { adapter: string; parameters?: Record<string, unknown> }
 export type LoopSpec = { maxRetries: number; passPercent: number };
 /** One judge: a separate conversation that cannot see the others. `focus` names a prompt file; `parameters` replace those of the evaluator. */
 export type JudgeSpec = { name: string; focus: string; parameters?: Record<string, unknown> };
+/** Code compares the result with its starting picture and scores `criteria` next to the judges: 2 up to `same` percent changed, 1 up to `near`, else 0. `fix` goes to the image model. */
+export type PixelSpec = { name: string; criteria: string[]; same: number; near: number; fix: string };
 export type Workflow = {
   version: string;
   description?: string;
@@ -16,7 +18,7 @@ export type Workflow = {
   planner: StepSpec | null;
   // `preferred` models are used first, best one first, up to `perDay` images a day for the whole site.
   generator: StepSpec & { preferred?: { model: string; perDay: number }[] };
-  evaluator: (StepSpec & { prompt?: string; judges?: JudgeSpec[] }) | null; // with a prompt, it also judges the criteria sent with the generation
+  evaluator: (StepSpec & { prompt?: string; judges?: JudgeSpec[]; pixels?: PixelSpec }) | null; // with a prompt, it also judges the criteria sent with the generation
   loop?: LoopSpec | null;
   prompt: string;
   rubric: string | null;
@@ -105,6 +107,10 @@ export function loadConfig(root: string, version: string): MergeConfig {
   const judges = evaluator?.judges ?? [];
   if (!Array.isArray(judges) || judges.length > 5 || judges.some((j) => typeof j?.name !== "string" || typeof j.focus !== "string") || (judges.length && !evaluator?.prompt)) {
     throw configError(`${where}: "judges" needs an evaluator prompt and at most 5 entries with a "name" and a "focus"`);
+  }
+  const { pixels } = evaluator ?? {};
+  if (pixels && (!judges.length || typeof pixels.name !== "string" || typeof pixels.fix !== "string" || !Array.isArray(pixels.criteria) || !(pixels.same >= 0 && pixels.same <= pixels.near && pixels.near <= 100))) {
+    throw configError(`${where}: "pixels" needs judges, a "name", "criteria", a "fix" and limits with 0 <= "same" <= "near" <= 100`);
   }
   const prompt = (name: string, folder = workflow.prompt) => {
     const path = `prompts/${folder}/${name}.md`;

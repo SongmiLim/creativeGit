@@ -5,7 +5,9 @@
 // images and text and returns a result. History lives in the browser.
 import { type Base, type Criterion, type MergeConfig, renderTemplate } from "./config.js";
 import { configError, ServerError } from "./errors.js";
-import { strictest } from "./evaluate.js";
+import { pixelRows, strictest, withMeasured } from "./evaluate.js";
+import { BY_CODE } from "./loop.js";
+import { changedArea } from "./pixels.js";
 
 export type InputImage = {
   role: "A" | "B" | "candidate";
@@ -38,7 +40,7 @@ export type EvaluationRow = {
 };
 /** One question for the evaluator. */
 export type Question = Pick<Criterion, "id" | "label" | "definition" | "requirement">;
-export type Evaluation = { rows: EvaluationRow[]; model: string; isMock: boolean };
+export type Evaluation = { rows: EvaluationRow[]; model: string; isMock: boolean; onlyObjects?: boolean }; // onlyObjects: the request leaves the rest of the picture as it was
 export type Judge = { name: string; model: string; rows: EvaluationRow[]; error?: string }; // error: this judge did not answer
 export type Plan = Record<string, unknown>;
 type Parameters = Record<string, unknown>;
@@ -100,6 +102,9 @@ export async function runMerge(adapters: Adapters, config: MergeConfig, request:
  * Asks the rubric's questions first, then the criteria this image was made with, each once. With several judges,
  * each answers in its own conversation at the same time. If some fail, the others decide; if all fail, so does the check.
  * `onJudge` hears each judge as soon as it is done.
+ *
+ * With `pixels`, code also scores the criteria about keeping the starting picture. Most judges must agree that the
+ * request only concerns objects: new light, for example, changes every pixel.
  */
 export async function runEvaluation(adapters: Adapters, config: MergeConfig, request: MergeRequest, candidate: InputImage, sent: Question[], onJudge: (judge: Judge, criteria: Question[]) => void = () => {}) {
   const evaluator = pick(adapters, config, "evaluator");
@@ -123,16 +128,30 @@ export async function runEvaluation(adapters: Adapters, config: MergeConfig, req
     const { rows, model, isMock } = await ask("");
     return { rubricVersion, evaluatorModel: model, isMock, rows, criteria };
   }
+  const { pixels } = config.workflow.evaluator!;
+  const changed = pixels && base !== "mix" ? changedArea(image(base).data, candidate.data) : null;
+  const measured = pixels && changed !== null ? pixelRows(changed, pixels, criteria) : [];
+  const byCode: Judge | null = measured.length ? { name: pixels!.name, model: BY_CODE, rows: measured } : null;
+  let told = false;
   const settled = await Promise.all(specs.map(async ({ name, parameters: own }, i) => {
     const done = await ask(texts!.focus[i]!, own).then(
       (answer) => ({ answer, judge: { name, model: answer.model, rows: answer.rows } as Judge }),
       (reason: unknown) => ({ reason, judge: { name, model: String(own?.model ?? parameters.model ?? ""), rows: [], error: reason instanceof ServerError ? reason.message : "답하지 못했습니다." } as Judge }),
     );
+    const compare = byCode && "answer" in done && done.answer.onlyObjects;
+    if (compare && !told) onJudge(byCode, criteria);
+    told ||= Boolean(compare);
     onJudge(done.judge, criteria);
     return done;
   }));
   const answers = settled.flatMap((s) => ("answer" in s ? [s.answer] : []));
   if (!answers.length) throw (settled[0] as { reason: unknown }).reason;
-  const judges = settled.map((s) => s.judge);
-  return { rubricVersion, evaluatorModel: [...new Set(answers.map((a) => a.model))].join(", "), isMock: answers.some((a) => a.isMock), rows: strictest(answers.map((a) => a.rows)), criteria, judges };
+  const compares = byCode && answers.filter((a) => a.onlyObjects).length * 2 > answers.length;
+  const judges = compares ? [byCode, ...settled.map((s) => s.judge)] : settled.map((s) => s.judge);
+  const all = answers.map((a) => a.rows);
+  const rows = strictest(all).map((row) => {
+    const own = compares && measured.find((m) => m.criterionId === row.criterionId);
+    return own ? withMeasured(own, all) : row;
+  });
+  return { rubricVersion, evaluatorModel: [...new Set(answers.map((a) => a.model))].join(", "), isMock: answers.some((a) => a.isMock), rows, criteria, judges };
 }

@@ -1,0 +1,1 @@
+Your special task: everything that nobody asked to change. Compare the room or background, the windows, walls and floor, the camera angle, the light and the shadows with the starting picture. Name everything that changed without being requested.

@@ -48,8 +48,9 @@ export function cloudflareEvaluator(accountId: string, token: string, fetcher: t
           if (code === 3040) throw stepError("확인하는 AI가 혼잡합니다.", "busy");
           throw stepError(`확인하는 AI가 요청을 거부했습니다(${code ?? response.status}).`);
         }
-        const rows = readRows(parse(body?.result?.choices?.[0]?.message?.content), questions);
-        if (rows) return { rows, model, isMock: false };
+        const answer: any = parse(body?.result?.choices?.[0]?.message?.content);
+        const rows = readRows(answer, questions);
+        if (rows) return { rows, model, isMock: false, onlyObjects: answer.request === "objects" };
       }
       throw stepError("AI가 정해진 형식으로 답하지 못했습니다.", "bad_answer");
     },

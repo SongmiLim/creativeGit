@@ -3,6 +3,7 @@
 import type { LoopSpec } from "./config.js";
 import type { Evaluation } from "./types.js";
 
+export const BY_CODE = "code"; // the "model" of a judge that is not an AI
 export const MAX_SCORE = 2; // 2 = yes, 1 = partly, 0 = no. No score: could not be judged, so it does not count
 const MAX_NOTES = 8;
 const HARD_WEIGHT = 2; // a small flaw in a "hard" criterion costs twice as much as in a "soft" one

@@ -5,15 +5,16 @@ import type { Attempt } from "../types";
 /** While an image is checked: each judge's score as soon as it is in. */
 export function JudgeProgress({ attempt }: { attempt: Attempt }) {
   const reports = useJudging(attempt.id);
-  const judges = attempt.config?.workflow.evaluator?.judges ?? [];
+  const { judges = [], pixels } = attempt.config?.workflow.evaluator ?? {};
   if (!judges.length) return null;
+  const compares = pixels && reports.some((r) => r.name === pixels.name); // only some requests can be compared
   return (
     <ul className="judges" aria-label="채점자별 점수">
-      {judges.map(({ name }) => {
+      {[...(compares ? [pixels] : []), ...judges].map(({ name }) => {
         const report = reports.find((r) => r.name === name);
         return (
           <li key={name}>
-            <span>채점자 · {name}</span>
+            <span>{name === pixels?.name ? "코드" : "채점자 AI"} · {name}</span>
             <b>{!report ? "채점 중…" : report.error ? "답하지 못함" : report.percent === null ? "판단할 수 없음" : `${report.percent}점`}</b>
             {report && !report.error && <small>{report.worst ?? "부족한 점을 찾지 못했습니다."}</small>}
           </li>
