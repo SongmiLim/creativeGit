@@ -1,7 +1,8 @@
 import { deflateSync } from "node:zlib";
 import { afterEach, expect, test, vi } from "vitest";
 import { cloudflareEvaluator } from "../server/adapters/cloudflareVision";
-import type { InputImage, Question } from "../server/engine";
+import { loadConfig } from "../server/config";
+import { runEvaluation, type InputImage, type Question } from "../server/engine";
 import { pixelRows, readRows, strictest, withMeasured } from "../server/evaluate";
 import { createHandlers } from "../server/handlers";
 import { grade, notesFrom } from "../server/loop";
@@ -144,6 +145,16 @@ test("a browser that accepts lines hears each judge as soon as it is done, and a
   for (const end of waiting) end(null);
   for (let i = 0; i < 3; i++) expect((await failing()).judge.error).toBe("답하지 못했습니다.");
   expect((await failing()).error.code).toBe("server_error");
+});
+
+test("a criterion that asks the same as another one is scored only when the other one is not asked", async () => {
+  const config = loadConfig(process.cwd(), "baseline-v4");
+  const asked = vi.fn(async (_prompt: string, _images: InputImage[], list: Question[]) => ({ rows: readRows(answers(...list.map(() => 2)), list)!, model: "fake", isMock: false }));
+  const named = (...ids: string[]): Question[] => ids.map((id) => ({ id, label: id, definition: id, requirement: "hard" }));
+  const image = (role: "A" | "B" | "candidate") => ({ role, assetId: role, data: pngBytes(), width: 1, height: 1 }) as InputImage;
+  const run = async (...ids: string[]) => (await runEvaluation({ planner: {}, generator: {}, evaluator: { cloudflare: { evaluate: asked } } }, config, { intent: "x", base: "A", feedback: [], criteria: [], sequence: 0, images: [image("A"), image("B")] }, image("candidate"), named(...ids))).criteria!.map((c) => c.id);
+  expect(await run("feature_added", "nothing_else_changed", "right_target", "shape_kept")).toEqual(["request_met", "source_kept", "nothing_else_changed", "shape_kept"]);
+  expect(await run("right_target")).toEqual(["request_met", "source_kept", "right_target"]);
 });
 
 // --- what code measures ---

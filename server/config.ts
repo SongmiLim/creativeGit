@@ -18,7 +18,8 @@ export type Workflow = {
   planner: StepSpec | null;
   // `preferred` models are used first, best one first, up to `perDay` images a day for the whole site.
   generator: StepSpec & { preferred?: { model: string; perDay: number }[] };
-  evaluator: (StepSpec & { prompt?: string; judges?: JudgeSpec[]; pixels?: PixelSpec }) | null; // with a prompt, it also judges the criteria sent with the generation
+  // With a prompt, it also judges the criteria sent with the generation. `sameAs`: { id: other } leaves `id` out of the score when `other` is asked too, so that one flaw does not count twice.
+  evaluator: (StepSpec & { prompt?: string; judges?: JudgeSpec[]; pixels?: PixelSpec; sameAs?: Record<string, string> }) | null;
   loop?: LoopSpec | null;
   prompt: string;
   rubric: string | null;
@@ -111,6 +112,10 @@ export function loadConfig(root: string, version: string): MergeConfig {
   const { pixels } = evaluator ?? {};
   if (pixels && (!judges.length || typeof pixels.name !== "string" || typeof pixels.fix !== "string" || !Array.isArray(pixels.criteria) || !(pixels.same >= 0 && pixels.same <= pixels.near && pixels.near <= 100))) {
     throw configError(`${where}: "pixels" needs judges, a "name", "criteria", a "fix" and limits with 0 <= "same" <= "near" <= 100`);
+  }
+  const sameAs = evaluator?.sameAs;
+  if (sameAs !== undefined && (!sameAs || typeof sameAs !== "object" || Object.values(sameAs).some((id) => typeof id !== "string" || id in sameAs))) {
+    throw configError(`${where}: "sameAs" must map a criterion id to another one that is not left out itself`);
   }
   const prompt = (name: string, folder = workflow.prompt) => {
     const path = `prompts/${folder}/${name}.md`;

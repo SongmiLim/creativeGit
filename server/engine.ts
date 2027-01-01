@@ -111,7 +111,9 @@ export async function runEvaluation(adapters: Adapters, config: MergeConfig, req
   if (!evaluator) throw configError("This workflow has no evaluator.");
   const texts = config.evaluationPrompts;
   const always = config.rubric!.criteria.map(({ id, label, definition, requirement }): Question => ({ id, label, definition, requirement }));
-  const criteria = texts ? [...always, ...sent.filter((c) => always.every((a) => a.id !== c.id))] : always;
+  const all = texts ? [...always, ...sent.filter((c) => always.every((a) => a.id !== c.id))] : always;
+  const sameAs = config.workflow.evaluator!.sameAs ?? {};
+  const criteria = all.filter(({ id }) => !all.some((other) => other.id === sameAs[id]));
   const { intent, base, feedback } = request;
   const promptWith = (focus: string) => texts ? renderTemplate(texts.evaluate, {
     focus,
@@ -148,10 +150,10 @@ export async function runEvaluation(adapters: Adapters, config: MergeConfig, req
   if (!answers.length) throw (settled[0] as { reason: unknown }).reason;
   const compares = byCode && answers.filter((a) => a.onlyObjects).length * 2 > answers.length;
   const judges = compares ? [byCode, ...settled.map((s) => s.judge)] : settled.map((s) => s.judge);
-  const all = answers.map((a) => a.rows);
-  const rows = strictest(all).map((row) => {
+  const byJudge = answers.map((a) => a.rows);
+  const rows = strictest(byJudge).map((row) => {
     const own = compares && measured.find((m) => m.criterionId === row.criterionId);
-    return own ? withMeasured(own, all) : row;
+    return own ? withMeasured(own, byJudge) : row;
   });
   return { rubricVersion, evaluatorModel: [...new Set(answers.map((a) => a.model))].join(", "), isMock: answers.some((a) => a.isMock), rows, criteria, judges };
 }
