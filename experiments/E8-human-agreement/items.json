@@ -1,0 +1,178 @@
+[
+ {
+  "id": "r01",
+  "a": "src-bed-2.webp",
+  "b": "src-chair-2.webp",
+  "base": "A",
+  "intent": "A의 방과 침대는 그대로 두고 B의 의자를 넣어줘",
+  "source": "live-1"
+ },
+ {
+  "id": "r02",
+  "a": "src-bed-2.webp",
+  "b": "src-texture-2.webp",
+  "base": "B",
+  "intent": "B의 방에 A의 침대를 넣어줘",
+  "source": "base/Bbase-1"
+ },
+ {
+  "id": "r03",
+  "a": "src-bed-2.webp",
+  "b": "src-chair-2.webp",
+  "base": "A",
+  "intent": "A의 방과 침대는 그대로 두고 B의 의자를 넣어줘",
+  "source": "own/1"
+ },
+ {
+  "id": "r04",
+  "a": "src-chair-2.webp",
+  "b": "src-lighting-2.webp",
+  "base": "A",
+  "intent": "A의 방과 의자는 그대로 두고 B의 조명 분위기로 바꿔줘",
+  "source": "crit/light-30-1"
+ },
+ {
+  "id": "r05",
+  "a": "src-bed-2.webp",
+  "b": "src-chair-2.webp",
+  "base": "A",
+  "intent": "A의 방과 침대는 그대로 두고 B의 의자를 넣어줘",
+  "source": "live-3"
+ },
+ {
+  "id": "r06",
+  "a": "src-bed-2.webp",
+  "b": "src-chair-2.webp",
+  "base": "A",
+  "intent": "A의 방과 침대는 그대로 두고 B의 의자를 넣어줘",
+  "source": "own/4"
+ },
+ {
+  "id": "r07",
+  "a": "src-chair-2.webp",
+  "b": "src-lighting-2.webp",
+  "base": "A",
+  "intent": "A의 방과 의자는 그대로 두고 B의 조명 분위기로 바꿔줘",
+  "source": "base/lighting-1"
+ },
+ {
+  "id": "r08",
+  "a": "src-head-2.webp",
+  "b": "src-color-2.webp",
+  "base": "mix",
+  "intent": "두 로봇의 특징을 섞은 새 로봇을 만들어줘",
+  "source": "crit/robot-10-1"
+ },
+ {
+  "id": "r09",
+  "a": "src-bed-2.webp",
+  "b": "src-chair-2.webp",
+  "base": "A",
+  "intent": "A의 방과 침대는 그대로 두고 B의 의자를 넣어줘",
+  "source": "own/3"
+ },
+ {
+  "id": "r10",
+  "a": "src-bed-2.webp",
+  "b": "src-chair-2.webp",
+  "base": "A",
+  "intent": "A의 방과 침대는 그대로 두고 B의 의자를 넣어줘",
+  "source": "crit/chair-10-1"
+ },
+ {
+  "id": "r11",
+  "a": "src-bed-2.webp",
+  "b": "src-chair-2.webp",
+  "base": "A",
+  "intent": "A의 방과 침대는 그대로 두고 B의 의자를 넣어줘",
+  "source": "drift/P3_strict_feedback-1"
+ },
+ {
+  "id": "r12",
+  "a": "src-bed-2.webp",
+  "b": "src-texture-2.webp",
+  "base": "B",
+  "intent": "B의 방에 A의 침대를 넣어줘",
+  "source": "base/Bbase-2"
+ },
+ {
+  "id": "r13",
+  "a": "src-bed-2.webp",
+  "b": "src-chair-2.webp",
+  "base": "A",
+  "intent": "A의 방과 침대는 그대로 두고 B의 의자를 넣어줘",
+  "source": "crit/chair-30-1"
+ },
+ {
+  "id": "r14",
+  "a": "src-bed-2.webp",
+  "b": "src-texture-2.webp",
+  "base": "A",
+  "intent": "A의 가구와 구도는 그대로 두고 B의 벽과 바닥 재질을 입혀줘",
+  "source": "base/texture-2"
+ },
+ {
+  "id": "r15",
+  "a": "src-bed-2.webp",
+  "b": "src-texture-2.webp",
+  "base": "A",
+  "intent": "A의 가구와 구도는 그대로 두고 B의 벽과 바닥 재질을 입혀줘",
+  "source": "base/texture-1"
+ },
+ {
+  "id": "r16",
+  "a": "src-bed-2.webp",
+  "b": "src-chair-2.webp",
+  "base": "A",
+  "intent": "A의 방과 침대는 그대로 두고 B의 의자를 넣어줘",
+  "source": "own/2"
+ },
+ {
+  "id": "r17",
+  "a": "src-bed-2.webp",
+  "b": "src-chair-2.webp",
+  "base": "A",
+  "intent": "A의 방과 침대는 그대로 두고 B의 의자를 넣어줘",
+  "source": "own/5"
+ },
+ {
+  "id": "r18",
+  "a": "src-bed-2.webp",
+  "b": "src-chair-2.webp",
+  "base": "A",
+  "intent": "A의 방과 침대는 그대로 두고 B의 의자를 넣어줘",
+  "source": "own/6"
+ },
+ {
+  "id": "r19",
+  "a": "src-head-2.webp",
+  "b": "src-color-2.webp",
+  "base": "mix",
+  "intent": "두 로봇의 특징을 섞은 새 로봇을 만들어줘",
+  "source": "base/mix-1"
+ },
+ {
+  "id": "r20",
+  "a": "src-chair-2.webp",
+  "b": "src-lighting-2.webp",
+  "base": "A",
+  "intent": "A의 방과 의자는 그대로 두고 B의 조명 분위기로 바꿔줘",
+  "source": "crit/light-10-1"
+ },
+ {
+  "id": "r21",
+  "a": "src-bed-2.webp",
+  "b": "src-chair-2.webp",
+  "base": "A",
+  "intent": "A의 방과 침대는 그대로 두고 B의 의자를 넣어줘",
+  "source": "live-2"
+ },
+ {
+  "id": "r22",
+  "a": "src-head-2.webp",
+  "b": "src-color-2.webp",
+  "base": "mix",
+  "intent": "두 로봇의 특징을 섞은 새 로봇을 만들어줘",
+  "source": "crit/robot-30-1"
+ }
+]
