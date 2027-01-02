@@ -33,7 +33,7 @@ async function start() {
     expect(current, "the loop went on").toBeNull();
     return jobs;
   };
-  const begin = async (request: object = { mode: "initial", base: "A", criteria: ["feature_added"] }) => {
+  const begin = async (request: object = { mode: "initial", base: "A", criteria: ["original_kept"] }) => {
     const attemptId = newId();
     await merges.begin(ME, id, { attemptId, ...request } as any);
     return attemptId;
@@ -53,7 +53,7 @@ test("below the bar the next try starts from the originals with the reasons, and
   const jobs = await loop(await begin(), [[0, 1], [1, 2], [2, 2]]);
   expect(jobs.map((j) => j.notes)).toEqual([["hard 0", "soft 1"], ["hard 1", "soft 1"]]);
   const s = await detail();
-  expect(jobs[0]).toMatchObject({ base: "A", inputAssetIds: [s.base.assetId, s.incoming.assetId], userIntent: "섞어 줘", feedback: [], sequence: 1, criteria: [{ id: "feature_added", requirement: "hard" }], session: { status: "running" } });
+  expect(jobs[0]).toMatchObject({ base: "A", inputAssetIds: [s.base.assetId, s.incoming.assetId], userIntent: "섞어 줘", feedback: [], sequence: 1, criteria: [{ id: "original_kept", requirement: "hard" }], session: { status: "running" } });
   expect(s.status).toBe("review");
   expect(shown(s)).toBe(3);
   expect(s.attempts.map((a) => a.parameters?.auto)).toEqual([undefined, { first: s.attempts[0]!.id, round: 1 }, { first: s.attempts[0]!.id, round: 2 }]);

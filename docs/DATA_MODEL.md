@@ -14,7 +14,7 @@
 | `sessions` | 고정된 A와 B, 시작 브랜치와 그 끝, 요청문, 상태 | 끝날 때까지 |
 | `attempts` | 시도 하나의 조건, 결과, 평가, 사람의 피드백 | 실행이 끝날 때까지. 피드백은 추가만, 작성 중 메모는 수정 가능 |
 | `rubrics`, `proposals` | 2026-12-31 이전의 프로젝트별 기준과 제안. 이제 읽기만 한다(DL-028) | 읽기만 |
-| `common_rubrics` | 공통 기준의 버전. 비어 있으면 `rubrics/default-v1.json`을 쓴다 | **추가만** |
+| `common_rubrics` | 공통 기준의 버전. 비어 있으면 `rubrics/default-v2.json`을 쓴다 | **추가만** |
 | `criteria_records` | 브라우저마다 가진 내 기준(`personal`)과 공통 기준에 대한 AI 제안(`proposal`) | 내용은 추가만. 내 기준을 지우면 지운 시각만 적는다 |
 
 ## 2. 규칙

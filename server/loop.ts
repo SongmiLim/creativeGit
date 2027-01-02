@@ -1,12 +1,15 @@
 // Decides, from an AI check, whether an image is good enough to show or is made once more.
 // Pure functions without I/O, shared by the server, which decides, and the screens, which explain.
-import type { LoopSpec } from "./config.js";
+import type { Base, Criterion, LoopSpec } from "./config.js";
 import type { Evaluation } from "./types.js";
 
 export const BY_CODE = "code"; // the "model" of a judge that is not an AI
 export const MAX_SCORE = 2; // 2 = yes, 1 = partly, 0 = no. No score: could not be judged, so it does not count
 const MAX_NOTES = 8;
 const HARD_WEIGHT = 2; // a small flaw in a "hard" criterion costs twice as much as in a "soft" one
+
+/** Whether a criterion makes sense for what the result starts from. */
+export const fitsBase = (c: Pick<Criterion, "onlyWithBase" | "onlyInMix">, base: Base) => !(base === "mix" ? c.onlyWithBase : c.onlyInMix);
 
 export type Grade = { percent: number; failed: string[]; passed: boolean }; // failed: "hard" criteria that scored 0
 /** Null: nothing was scored, so there is nothing to decide on. */

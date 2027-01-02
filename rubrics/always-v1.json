@@ -1,0 +1,9 @@
+{
+  "version": "always-v1",
+  "description": "Asked in every AI check, in front of the criteria that were sent with the generation. `onlyWithBase`: asked when one picture is kept and things are added to it. `onlyInMix`: asked when both are blended. [제안] Written by the coding agent from the two tables the owner approved.",
+  "criteria": [
+    {"id":"request_met","label":"요청을 모두 반영","definition":"요청문과 사람이 남긴 피드백에서 바꾸거나 넣어 달라고 한 것이 모두 결과에 보이는가? 그대로 두라고 한 부분이 달라졌는지는 다른 질문에서 본다.","requirement":"hard"},
+    {"id":"source_same","label":"가져온 물건이 똑같음","definition":"다른 이미지에서 가져온 물건이 그 이미지에서와 똑같은가? 바라보는 방향과 각도, 모양, 색, 무늬, 딸린 부품과 쿠션의 개수를 하나씩 비교한다. 조금이라도 다르면 1점 이하다. 놓인 자리와 크기는 달라도 된다. 바탕 이미지에 원래 있던 물건은 여기서 보지 않는다. 물건이 아니라 색, 재질, 조명, 분위기를 가져오는 요청이면 해당 없음이다.","requirement":"hard","onlyWithBase":true},
+    {"id":"source_known","label":"가져온 것을 알아볼 수 있음","definition":"요청한 것을 결과에서 알아볼 수 있는가? 어느 이미지의 무엇인지 보이면 된다. 어울리도록 색과 빛이 달라진 것은 괜찮다.","requirement":"hard","onlyInMix":true}
+  ]
+}

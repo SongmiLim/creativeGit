@@ -2,6 +2,7 @@
 // Both are sent with a generation if the person has them switched on (see `chosen`).
 // Knows nothing about how the AI proposes. The browser asks the AI and reports back, as for merges.
 import type { Base, Criterion } from "../config.js";
+import { fitsBase } from "../loop.js";
 import type { CriteriaState, Decision, FeedbackEntry, ManageState, PersonalCriterion, Proposal, ProposalItem, RubricVersion, UsedCriterion } from "../types.js";
 import { type Database, find, insert, newId, notFound, now, read, refuse, type Tx, update } from "./db.js";
 import { checkAuthor, creatorId, ensureCreator, type Visitor, viewProject } from "./repository.js";
@@ -35,12 +36,12 @@ async function personalOf(tx: Tx, who: Visitor): Promise<PersonalCriterion[]> {
 
 /**
  * What is sent for the ids a person has switched on, worded as it is now. Ids that are gone are left
- * out. So are rules about keeping one image as it was, when both are mixed.
+ * out. So are rules for the other way of merging: keeping one image as it was, or mixing both.
  */
 export async function chosen(tx: Tx, who: Visitor, starter: Criterion[], ids: string[], base: Base): Promise<UsedCriterion[]> {
   if (!ids.length) return [];
   const wanted = new Set(ids);
-  const common = (await commonCriteria(tx, starter)).filter((c) => !(c.onlyWithBase && base === "mix"));
+  const common = (await commonCriteria(tx, starter)).filter((c) => fitsBase(c, base));
   return [
     ...common.map((c) => ({ id: c.id, label: c.label, text: c.prompt || c.definition, personal: false, definition: c.definition, requirement: c.requirement })),
     ...(await personalOf(tx, who)).map((p) => ({ id: p.id, label: p.text, text: p.text, personal: true, definition: p.text, requirement: "soft" as const })),
@@ -121,7 +122,8 @@ async function collect(tx: Tx, labels: Map<string, string>, publicOnly = false, 
 }
 
 export class Rubrics {
-  constructor(private db: Database, private starter: Criterion[]) {}
+  /** `retired`: defaults of earlier releases, only to name them in old checks. */
+  constructor(private db: Database, private starter: Criterion[], private retired: Criterion[] = []) {}
 
   /** What this person can switch on and off. */
   criteria(who: Visitor): Promise<CriteriaState> {
@@ -159,7 +161,7 @@ export class Rubrics {
   manage(who: Visitor): Promise<ManageState> {
     return read(this.db, async (tx) => {
       const versions = await commonVersions(tx, this.starter);
-      const collected = await collect(tx, new Map(versions.flatMap((v) => v.criteria.map((c) => [c.id, c.label]))), !who.isOwner, await creatorId(tx, who));
+      const collected = await collect(tx, new Map([...this.retired, ...versions.flatMap((v) => v.criteria)].map((c) => [c.id, c.label])), !who.isOwner, await creatorId(tx, who));
       const rows = await find<Record_<NewProposal>>(tx, "criteria_records", { kind: "proposal" }, "order by created_at");
       const proposals = rows.map(({ id, body, decisions, createdAt }): Proposal => ({ ...body, id, decisions, createdAt }));
       if (who.isOwner) return { versions, proposals, ...collected, isOwner: true };

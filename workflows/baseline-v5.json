@@ -1,0 +1,60 @@
+{
+  "version": "baseline-v5",
+  "description": "Like baseline-v4, with two sets of criteria: one for keeping a picture and adding to it, one for blending both (`always-v1`, `default-v2`). Nothing in them overlaps, so `sameAs` is gone. Code measures the four criteria in `pixels.criteria` only when a request adds or changes objects.",
+  "inputMaxSide": 496,
+  "planner": null,
+  "generator": {
+    "adapter": "cloudflare",
+    "preferred": [
+      {
+        "model": "@cf/black-forest-labs/flux-2-klein-9b",
+        "perDay": 3
+      }
+    ],
+    "parameters": {
+      "model": "@cf/black-forest-labs/flux-2-klein-4b",
+      "maxSide": 1024
+    }
+  },
+  "evaluator": {
+    "adapter": "cloudflare",
+    "parameters": {
+      "model": "@cf/google/gemma-4-26b-a4b-it",
+      "maxTokens": 2400,
+      "temperature": 0
+    },
+    "prompt": "evaluate-v1",
+    "judges": [
+      {
+        "name": "물건",
+        "focus": "judge-objects"
+      },
+      {
+        "name": "배경과 빛",
+        "focus": "judge-scene"
+      },
+      {
+        "name": "전체",
+        "focus": "judge-whole"
+      }
+    ],
+    "pixels": {
+      "name": "원본 비교",
+      "criteria": [
+        "original_kept",
+        "frame_kept",
+        "color_tone_kept",
+        "light_kept"
+      ],
+      "same": 15,
+      "near": 35,
+      "fix": "Keep everything else exactly as in the starting picture: the same wall and floor colors, light, shadows and furniture."
+    }
+  },
+  "loop": {
+    "maxRetries": 2,
+    "passPercent": 90
+  },
+  "prompt": "baseline-v3",
+  "rubric": "always-v1"
+}

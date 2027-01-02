@@ -6,7 +6,7 @@
 import { type Base, type Criterion, type MergeConfig, renderTemplate } from "./config.js";
 import { configError, ServerError } from "./errors.js";
 import { pixelRows, strictest, withMeasured } from "./evaluate.js";
-import { BY_CODE } from "./loop.js";
+import { BY_CODE, fitsBase } from "./loop.js";
 import { changedArea } from "./pixels.js";
 
 export type InputImage = {
@@ -110,7 +110,7 @@ export async function runEvaluation(adapters: Adapters, config: MergeConfig, req
   const evaluator = pick(adapters, config, "evaluator");
   if (!evaluator) throw configError("This workflow has no evaluator.");
   const texts = config.evaluationPrompts;
-  const always = config.rubric!.criteria.map(({ id, label, definition, requirement }): Question => ({ id, label, definition, requirement }));
+  const always = config.rubric!.criteria.filter((c) => fitsBase(c, request.base)).map(({ id, label, definition, requirement }): Question => ({ id, label, definition, requirement }));
   const all = texts ? [...always, ...sent.filter((c) => always.every((a) => a.id !== c.id))] : always;
   const sameAs = config.workflow.evaluator!.sameAs ?? {};
   const criteria = all.filter(({ id }) => !all.some((other) => other.id === sameAs[id]));

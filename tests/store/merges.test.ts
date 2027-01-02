@@ -170,7 +170,7 @@ test("revising starts from the originals with all feedback so far, unless it con
   const { merges, generate, begin } = await start();
   let s = await generate({ mode: "initial" });
   s = await generate({ mode: "revise", sourceAttemptId: s.attempts[0]!.id, feedback: "one", base: "A" });
-  await merges.check(ME, s.id, s.attempts[1]!.id, "shape_kept", "pass");
+  await merges.check(ME, s.id, s.attempts[1]!.id, "original_kept", "pass");
   s = await generate({ mode: "revise", sourceAttemptId: s.attempts[1]!.id, feedback: "two", base: "B" });
   const third = s.attempts[2]!;
   expect(third).toMatchObject({ parentAttemptId: null, inputAssetIds: [s.incoming.assetId, s.base.assetId], parameters: { base: "B", size: 1 } });

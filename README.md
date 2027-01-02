@@ -71,7 +71,7 @@ Mock 모드는 이 데모 쌍에서만 이미지를 만든다. 다른 쌍은 **�
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | 둘 다 있어야 AI 모드가 켜진다 | 없음 |
 | `AI_DAILY_LIMIT` | 사이트 전체의 하루 AI 호출 수. `0`이면 끈다 | 60 |
 | `AI_DAILY_LIMIT_PER_VISITOR` | 방문자(IP)별 하루 AI 호출 수. AI의 채점은 같은 수만큼 따로 센다 | 20 |
-| `CREATIVE_GIT_LIVE_WORKFLOW` | AI 모드가 쓸 `workflows/` 파일 | `baseline-v4` |
+| `CREATIVE_GIT_LIVE_WORKFLOW` | AI 모드가 쓸 `workflows/` 파일 | `baseline-v5` |
 
 키는 서버만 읽는다. 이름을 `VITE_`로 시작하게 바꾸면 브라우저에 노출되므로 바꾸지 않는다.
 

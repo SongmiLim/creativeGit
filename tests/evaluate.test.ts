@@ -1,7 +1,7 @@
 import { deflateSync } from "node:zlib";
 import { afterEach, expect, test, vi } from "vitest";
 import { cloudflareEvaluator } from "../server/adapters/cloudflareVision";
-import { loadConfig } from "../server/config";
+import { loadConfig, readRubric } from "../server/config";
 import { runEvaluation, type InputImage, type Question } from "../server/engine";
 import { pixelRows, readRows, strictest, withMeasured } from "../server/evaluate";
 import { createHandlers } from "../server/handlers";
@@ -91,7 +91,7 @@ test("the live workflow asks its own question first, then the criteria that were
     return server.evaluate(new Request("http://x/api/evaluate", { method: "POST", body: form }));
   };
   const body: any = await (await post({})).json();
-  expect(body).toMatchObject({ rubricVersion: "always-v0", evaluatorModel: "fake", criteria: [{ id: "request_met" }, { id: "source_kept" }, { id: "shadow" }], judges: [{ name: "물건" }, { name: "배경과 빛" }, { name: "전체" }] });
+  expect(body).toMatchObject({ rubricVersion: "always-v1", evaluatorModel: "fake", criteria: [{ id: "request_met" }, { id: "source_same" }, { id: "shadow" }], judges: [{ name: "물건" }, { name: "배경과 빛" }, { name: "전체" }] });
   expect(evaluate).toHaveBeenCalledTimes(3); // one conversation per judge
   expect(evaluate.mock.calls.map(([text]) => ["task: the objects", "task: everything", "task: look at RESULT"].map((focus) => text.includes(focus)))).toEqual([[true, false, false], [false, true, false], [false, false, true]]);
   const [prompt, sent] = evaluate.mock.calls[0]!;
@@ -102,6 +102,7 @@ test("the live workflow asks its own question first, then the criteria that were
   expect(prompt).toContain("C3. 그림자가 맞는가?");
   await post({ base: "mix", images: ["A", "B", "candidate"].map((role) => ({ role, assetId: role })), feedback: [] });
   expect(evaluate.mock.calls[3]![0]).toContain("RESULT blends both pictures");
+  expect(evaluate.mock.calls[3]![2].map((c) => c.id)).toEqual(["request_met", "source_known", "shadow"]); // a blend has questions of its own
   expect(evaluate.mock.calls[3]![0]).not.toContain("notes about earlier results");
   expect((await post({ questions: "x" })).status).toBe(400);
   // The strictest answer counts, and a judge that fails is left out but recorded.
@@ -128,7 +129,7 @@ test("a browser that accepts lines hears each judge as soon as it is done, and a
     await vi.waitFor(() => expect(waiting).toHaveLength(3));
     return async () => JSON.parse((await reader.read()).value!);
   };
-  const asked: Question[] = [{ id: "request_met", label: "", definition: "", requirement: "hard" }, { id: "source_kept", label: "", definition: "", requirement: "hard" }];
+  const asked: Question[] = [{ id: "request_met", label: "", definition: "", requirement: "hard" }, { id: "source_same", label: "", definition: "", requirement: "hard" }];
   const rows = (...scores: number[]) => readRows(answers(...scores), asked);
 
   const next = await open();
@@ -155,6 +156,12 @@ test("a criterion that asks the same as another one is scored only when the othe
   const run = async (...ids: string[]) => (await runEvaluation({ planner: {}, generator: {}, evaluator: { cloudflare: { evaluate: asked } } }, config, { intent: "x", base: "A", feedback: [], criteria: [], sequence: 0, images: [image("A"), image("B")] }, image("candidate"), named(...ids))).criteria!.map((c) => c.id);
   expect(await run("feature_added", "nothing_else_changed", "right_target", "shape_kept")).toEqual(["request_met", "source_kept", "nothing_else_changed", "shape_kept"]);
   expect(await run("right_target")).toEqual(["request_met", "source_kept", "right_target"]);
+});
+
+test("every criterion that code measures is in the default set", () => {
+  const { pixels } = loadConfig(process.cwd(), "baseline-v5").workflow.evaluator!;
+  const keeps = readRubric(process.cwd(), "default-v2").criteria.filter((c) => c.onlyWithBase).map((c) => c.id);
+  expect(pixels!.criteria.filter((id) => !keeps.includes(id))).toEqual([]);
 });
 
 // --- what code measures ---
@@ -211,7 +218,7 @@ test("the lower of the code's score and the middle judge counts, only when the r
   const check = async (base: string): Promise<any> => {
     const form = new FormData();
     const files = [picture(scene), picture(() => [0, 0, 0]), picture((x, y) => scene(x, y).map((v) => v * 0.6))];
-    form.append("request", JSON.stringify({ mode: "live", intent: "x", base, feedback: [], questions: [{ ...questions[1], id: "color_kept" }], images: ["A", "B", "candidate"].map((role) => ({ role, assetId: role })) }));
+    form.append("request", JSON.stringify({ mode: "live", intent: "x", base, feedback: [], questions: [{ ...questions[1], id: "color_tone_kept" }], images: ["A", "B", "candidate"].map((role) => ({ role, assetId: role })) }));
     files.forEach((file, i) => form.append(`image_${i}`, new Blob([file as Uint8Array<ArrayBuffer>])));
     return (await server.evaluate(new Request("http://x/api/evaluate", { method: "POST", body: form }))).json();
   };

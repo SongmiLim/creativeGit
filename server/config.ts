@@ -29,6 +29,7 @@ export type Criterion = { id: string; label: string; definition: string; require
   group?: string; // heading on the screen
   prompt?: string; // the sentence sent with a generation; without it, the definition is sent
   onlyWithBase?: boolean; // about keeping one image as it was, so not for a mix
+  onlyInMix?: boolean; // about blending both, so not when one image is kept
   startsOff?: boolean; // each person has to switch it on
 };
 export type Rubric = { version: string; criteria: Criterion[] };
