@@ -38,7 +38,7 @@ export function createHandlers({ root = process.cwd(), env = process.env, adapte
   };
   const proposers: Record<string, Proposer> = { mock: mock.proposer, ...(account && token && { cloudflare: cloudflareProposer(account, token) }), ...extraProposers };
   const proposals: Record<Mode, string> = { mock: "propose-mock-v0", live: "propose-v2" };
-  const workflows: Record<Mode, string> = { mock: "mock-v0", live: env.CREATIVE_GIT_LIVE_WORKFLOW || "baseline-v5" };
+  const workflows: Record<Mode, string> = { mock: "mock-v0", live: env.CREATIVE_GIT_LIVE_WORKFLOW || "baseline-v6" };
   const dailyTotal = limit(env, "AI_DAILY_LIMIT", 60);
   const perVisitor = limit(env, "AI_DAILY_LIMIT_PER_VISITOR", 20);
   const generations = limiter ?? new MemoryLimiter(dailyTotal, perVisitor);

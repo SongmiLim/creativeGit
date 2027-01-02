@@ -55,7 +55,7 @@ test("without keys only mock mode exists, and keys never reach the browser", asy
   expect(await (await off.status(new Request("http://x/api/status"))).json()).toMatchObject({ mock: { workflow: "mock-v0" }, live: null });
   expect((await off.merge(request())).status).toBe(503);
   const on = await (await createHandlers({ env: KEYS }).status(new Request("http://x/api/status"))).text();
-  expect(JSON.parse(on).live).toMatchObject({ workflow: "baseline-v5", loop: { maxRetries: 2, passPercent: 90 }, model: "@cf/black-forest-labs/flux-2-klein-4b" });
+  expect(JSON.parse(on).live).toMatchObject({ workflow: "baseline-v6", loop: { maxRetries: 2, passPercent: 90 }, model: "@cf/black-forest-labs/flux-2-klein-4b" });
   expect(on).not.toContain("secret-token");
   expect(JSON.parse(await (await createHandlers({ env: { ...KEYS, AI_DAILY_LIMIT: "0" } }).status(new Request("http://x"))).text()).live).toBeNull();
 });

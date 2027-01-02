@@ -91,7 +91,7 @@ test("the live workflow asks its own question first, then the criteria that were
     return server.evaluate(new Request("http://x/api/evaluate", { method: "POST", body: form }));
   };
   const body: any = await (await post({})).json();
-  expect(body).toMatchObject({ rubricVersion: "always-v1", evaluatorModel: "fake", criteria: [{ id: "request_met" }, { id: "source_same" }, { id: "shadow" }], judges: [{ name: "물건" }, { name: "배경과 빛" }, { name: "전체" }] });
+  expect(body).toMatchObject({ rubricVersion: "always-v2", evaluatorModel: "fake", criteria: [{ id: "request_met" }, { id: "source_same" }, { id: "source_direction" }, { id: "shadow" }], judges: [{ name: "물건" }, { name: "배경과 빛" }, { name: "전체" }] });
   expect(evaluate).toHaveBeenCalledTimes(3); // one conversation per judge
   expect(evaluate.mock.calls.map(([text]) => ["task: the objects", "task: everything", "task: look at RESULT"].map((focus) => text.includes(focus)))).toEqual([[true, false, false], [false, true, false], [false, false, true]]);
   const [prompt, sent] = evaluate.mock.calls[0]!;
@@ -99,16 +99,16 @@ test("the live workflow asks its own question first, then the criteria that were
   expect(prompt).toContain('"{{criteria}} \\"quoted\\""');
   expect(prompt).toContain("B was the starting picture");
   expect(prompt).toContain('- "더 붉게"');
-  expect(prompt).toContain("C3. 그림자가 맞는가?");
+  expect(prompt).toContain("C4. 그림자가 맞는가?");
   await post({ base: "mix", images: ["A", "B", "candidate"].map((role) => ({ role, assetId: role })), feedback: [] });
   expect(evaluate.mock.calls[3]![0]).toContain("RESULT blends both pictures");
   expect(evaluate.mock.calls[3]![2].map((c) => c.id)).toEqual(["request_met", "source_known", "shadow"]); // a blend has questions of its own
   expect(evaluate.mock.calls[3]![0]).not.toContain("notes about earlier results");
   expect((await post({ questions: "x" })).status).toBe(400);
   // The strictest answer counts, and a judge that fails is left out but recorded.
-  evaluate.mockImplementationOnce(async (_p, _i, list) => ({ rows: readRows(answers(2, 1, 2), list)!, model: "fake", isMock: false })).mockRejectedValueOnce(new Error("secret detail"));
+  evaluate.mockImplementationOnce(async (_p, _i, list) => ({ rows: readRows(answers(2, 1, 2, 2), list)!, model: "fake", isMock: false })).mockRejectedValueOnce(new Error("secret detail"));
   const third: any = await (await post({})).json();
-  expect(third.rows.map((r: any) => r.score)).toEqual([2, 1, 2]);
+  expect(third.rows.map((r: any) => r.score)).toEqual([2, 1, 2, 2]);
   expect(third.judges[1]).toEqual({ name: "배경과 빛", model: expect.any(String), rows: [], error: "답하지 못했습니다." });
   expect((await post({})).status).toBe(429); // checks have a limit of their own
   expect(evaluate).toHaveBeenCalledTimes(9);
@@ -159,7 +159,7 @@ test("a criterion that asks the same as another one is scored only when the othe
 });
 
 test("every criterion that code measures is in the default set", () => {
-  const { pixels } = loadConfig(process.cwd(), "baseline-v5").workflow.evaluator!;
+  const { pixels } = loadConfig(process.cwd(), "baseline-v6").workflow.evaluator!;
   const keeps = readRubric(process.cwd(), "default-v2").criteria.filter((c) => c.onlyWithBase).map((c) => c.id);
   expect(pixels!.criteria.filter((id) => !keeps.includes(id))).toEqual([]);
 });
@@ -224,7 +224,7 @@ test("the lower of the code's score and the middle judge counts, only when the r
   };
   const first = await check("A");
   expect(first.judges.map((j: any) => j.name)).toEqual(["원본 비교", "물건", "배경과 빛", "전체"]);
-  expect(first.rows.map((r: any) => r.score)).toEqual([2, 2, 0]);
+  expect(first.rows.map((r: any) => r.score)).toEqual([2, 2, 2, 0]);
   expect((await check("mix")).rows.map((r: any) => r.score)).toEqual([2, 2, 2]);
   onlyObjects = false; // "make it night"
   expect((await check("A")).judges).toHaveLength(3);

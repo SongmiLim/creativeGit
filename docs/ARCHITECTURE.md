@@ -57,7 +57,7 @@ Vercel 함수 ────▼─────────────────
 
 | | Mock | AI |
 |---|---|---|
-| workflow | `mock-v0` | `baseline-v5` (환경 변수로 변경) |
+| workflow | `mock-v0` | `baseline-v6` (환경 변수로 변경) |
 | 생성 | 준비된 이미지 | Cloudflare FLUX.2 klein 9B(하루 3장), 그다음 4B |
 | 평가 | 예시 문장 | Cloudflare Gemma 4 26B. 채점자 셋이 따로 채점(DL-035). 한 명에 약 27~36뉴런. 원본이 그대로인지는 코드도 잰다(`server/pixels.ts`, DL-037) |
 | 쓰이는 때 | AI를 쓸 수 없는 서버이거나, AI 실패 후 사용자가 데모 이미지를 고를 때 | 서버에 키가 있고 하루 제한이 0이 아닐 때 기본값 |
