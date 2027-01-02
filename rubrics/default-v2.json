@@ -1,0 +1,20 @@
+{
+  "version": "default-v2",
+  "description": "Default common criteria in two sets: `onlyWithBase` for keeping one picture as it was, `onlyInMix` for blending both. Both start switched on; the last one belongs to both. `prompt` is added to every generation. The two tables were approved by the owner (DL-040); the sentences are [제안] by the coding agent. Each asks about one thing and names no particular objects.",
+  "criteria": [
+    {"id":"original_kept","label":"원래 모양과 재질 그대로","definition":"원래 있던 것의 모양, 무늬, 재질이 그대로인가? 요청이 바꾸라고 한 부분은 빼고 본다. 빛이 바뀌어 색과 밝기만 달라 보이는 것은 여기서 깎지 않는다.","requirement":"hard","group":"원래 그대로","onlyWithBase":true,"prompt":"Keep the shape, pattern and material of everything already there."},
+    {"id":"nothing_added_lost","label":"생기거나 사라진 것 없음","definition":"요청하지 않은 물건이 생기거나 있던 물건이 사라지지 않았는가? 물건이 있는지 없는지만 본다. 색, 빛, 그림자가 달라진 것은 여기서 깎지 않는다.","requirement":"hard","group":"원래 그대로","onlyWithBase":true,"prompt":"Do not add or remove anything the request does not mention."},
+    {"id":"frame_kept","label":"구도와 화면 범위 그대로","definition":"보는 각도와 화면 범위, 원래 있던 것의 위치와 크기가 그대로인가? 새로 넣은 것의 자리는 보지 않는다.","requirement":"soft","group":"원래 그대로","onlyWithBase":true,"prompt":"Keep the viewpoint and framing, and the position and size of everything already there."},
+    {"id":"color_tone_kept","label":"나머지 색과 밝기 그대로","definition":"바꿔 달라고 하지 않은 부분의 색, 밝기, 색온도가 그대로인가? 조명이나 분위기를 바꾸는 요청이면, 그 빛 때문에 달라진 색과 밝기는 깎지 않는다.","requirement":"soft","group":"원래 그대로","onlyWithBase":true,"prompt":"Keep the colors, brightness and white balance of everything not mentioned in the request."},
+    {"id":"light_kept","label":"없던 빛 없음","definition":"요청하지 않은 빛이나 빛줄기, 그림자가 생기지 않았는가? 새로 넣은 물건의 그림자와 요청한 조명에서 나온 빛과 그림자는 괜찮다.","requirement":"soft","group":"원래 그대로","onlyWithBase":true,"prompt":"Do not add light sources, glows or shadows that were not there, except the soft shadow of an added object."},
+    {"id":"size_perspective","label":"크기와 원근이 맞음","definition":"새로 넣은 것의 크기와 원근이 주변과 맞는가? 새로 넣은 것이 없으면 해당 없음이다.","requirement":"soft","group":"새로 넣은 것","onlyWithBase":true,"prompt":"Give added objects a fitting size and the same perspective as the rest of the image."},
+    {"id":"grounded_shadow","label":"떠 보이지 않음","definition":"새로 넣은 것이 바닥이나 면에 닿아 있고, 그림자가 주변과 맞는가? 새로 넣은 것이 없으면 해당 없음이다.","requirement":"soft","group":"새로 넣은 것","onlyWithBase":true,"prompt":"Let added objects rest on their surface, with a shadow that matches the others."},
+    {"id":"both_visible","label":"두 이미지의 특징이 모두 보임","definition":"A의 특징과 B의 특징이 모두 결과에 보이는가? 한쪽이 거의 사라졌으면 0점이다.","requirement":"hard","group":"섞은 결과","onlyInMix":true,"prompt":"Show clear features of both images."},
+    {"id":"light_agrees","label":"빛과 그림자가 하나로 맞음","definition":"빛의 방향과 그림자가 장면 전체에서 하나로 맞는가?","requirement":"soft","group":"섞은 결과","onlyInMix":true,"prompt":"Light the whole image from one direction, with shadows that agree."},
+    {"id":"style_agrees","label":"색감과 표현 방식이 어울림","definition":"색감과 사진, 3D, 그림 같은 표현 방식이 한 장 안에서 어울리는가?","requirement":"soft","group":"섞은 결과","onlyInMix":true,"prompt":"Use one color mood and one rendering style across the whole image."},
+    {"id":"surface_natural","label":"무늬와 재질이 자연스러움","definition":"무늬와 재질이 면의 모양을 따라 자연스럽게 이어지는가?","requirement":"soft","group":"섞은 결과","onlyInMix":true,"prompt":"Make patterns and materials follow the surfaces naturally."},
+    {"id":"edges_natural","label":"오려 붙인 티 없음","definition":"섞인 부분의 경계가 자연스러운가? 오려 붙인 듯한 테두리나 번짐이 없어야 한다.","requirement":"soft","group":"섞은 결과","onlyInMix":true,"prompt":"Blend edges naturally, with no cut-out outlines or halos."},
+    {"id":"scale_order","label":"크기와 앞뒤 순서가 맞음","definition":"크기와 원근, 앞뒤로 가리는 순서가 자연스러운가?","requirement":"soft","group":"섞은 결과","onlyInMix":true,"prompt":"Keep scale, perspective and overlap believable."},
+    {"id":"finish_clean","label":"깨진 곳 없음","definition":"깨지거나 겹치거나 흐린 곳, 없던 글자가 없는가?","requirement":"soft","group":"완성도","prompt":"No broken, distorted, duplicated or blurry parts, and no added text."}
+  ]
+}

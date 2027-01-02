@@ -12,6 +12,7 @@ import { ApproveDialog } from "./ApproveDialog";
 import { aiCheck, asked, switchedOn, switches } from "../store/criteria";
 import { Checklist } from "./Checklist";
 import { CriteriaPicker, KeepQuestion } from "./CriteriaPicker";
+import { JudgeProgress, SentBack } from "./JudgeProgress";
 import { ReviewPanel } from "./ReviewPanel";
 import { useDraft } from "./useDraft";
 
@@ -326,7 +327,8 @@ function Workspace({ session, setSession, repo, status, onBack, onManageRubric, 
               <div>
                 <span className="spinner" />
                 <b>{view.assetId ? "AI가 결과를 확인하는 중…" : autoOf(view) ? "부족한 점을 고쳐 다시 만드는 중…" : `${view.number}번 결과를 만드는 중…`}</b>
-                {rounds.filter(isWaiting).map((a) => <p key={a.id}>{a.number}번은 {gradeOf(a)?.percent}점이라 되돌렸습니다.</p>)}
+                {view.assetId && <JudgeProgress attempt={view} />}
+                {rounds.filter(isWaiting).map((a) => <SentBack key={a.id} attempt={a} />)}
                 {canEdit && <p>이 탭을 닫지 마세요. 그동안 버전 그래프를 봐도 됩니다.</p>}
                 {canEdit && <button disabled={pending} onClick={() => act(() => api.cancelAttempt(session.id, view.id), rounds.some(isWaiting))}>{rounds.some(isWaiting) ? "그만하고 가장 나은 결과 보기" : "취소"}</button>}
               </div>

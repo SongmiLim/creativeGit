@@ -1,0 +1,26 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><title>좋음 / 나쁨 표시하기</title><meta name="viewport" content="width=device-width">
+<style>
+*{box-sizing:border-box;margin:0}body{font:16px/1.5 Pretendard,"Malgun Gothic",sans-serif;background:#141614;color:#eef2ee;height:100vh;display:grid;grid-template-rows:auto 1fr auto;padding:18px 24px;gap:14px}
+header{display:flex;align-items:center;gap:16px}header b{font-size:20px;flex:1}progress{width:220px;accent-color:#b6e7b4}
+main{display:grid;grid-template-columns:minmax(200px,1fr) 2.6fr;gap:18px;min-height:0}aside{display:grid;grid-template-rows:1fr 1fr;gap:12px;min-height:0}figure{position:relative;min-height:0;background:#1e211e;border-radius:12px;overflow:hidden}figure img{width:100%;height:100%;object-fit:contain;display:block}
+figcaption{position:absolute;left:10px;top:10px;background:#fff;color:#111;border-radius:99px;padding:2px 12px;font-weight:700;font-size:14px}
+footer{display:flex;justify-content:center;align-items:center;gap:12px;min-height:64px;flex-wrap:wrap}button{font:inherit;font-weight:700;border:1px solid #444;background:#242824;color:inherit;border-radius:12px;padding:10px 18px;cursor:pointer}button:hover,button:focus-visible{border-color:#fff}
+.big{font-size:20px;padding:14px 44px}.good{background:#b6e7b4;color:#10240f}.bad{background:#ff8f70;color:#2b0d04}.on{outline:4px solid #fff}small{color:#9aa59a}#done{place-self:center;text-align:center;font-size:20px}[hidden]{display:none!important}
+</style>
+<header><b id="ask"></b><small id="saved" role="status"></small><span id="count"></span><progress id="bar"></progress></header>
+<main id="work"><aside><figure><figcaption>A 원본</figcaption><img id="a" alt="원본 A"></figure><figure><figcaption>B 원본</figcaption><img id="b" alt="원본 B"></figure></aside><figure><figcaption>결과</figcaption><img id="r" alt="결과"></figure></main>
+<div id="done" hidden><p><b>다 끝났습니다. 고맙습니다!</b></p><p><small>저장됐습니다. 대화창에 “다 했어”라고 말해 주세요.</small></p><p><button id="again">처음부터 다시 보기</button></p></div>
+<footer id="first"><button id="back">← 이전</button><button class="big good" id="good">좋음 (1)</button><button class="big bad" id="bad">나쁨 (2)</button></footer>
+<footer id="why" hidden><span>가장 큰 이유는?</span></footer>
+<script>
+const $ = (id) => document.getElementById(id), WHY = ["요청한 것이 없음", "원본이 바뀜", "가져온 것의 방향이나 모양이 다름", "빛이나 그림자가 이상함", "어색하거나 깨짐", "잘 모르겠음"];
+let items, labels, at = 0;
+const save = async () => { localStorage.setItem("e8", JSON.stringify(labels)); const ok = await fetch("labels.json", { method: "PUT", body: JSON.stringify(labels) }).then((r) => r.ok, () => false); $("saved").textContent = ok ? "저장됨" : "파일에 저장하지 못했습니다. 이 창을 닫지 말고 알려 주세요."; };
+const show = () => { const x = items[at], end = at >= items.length; $("work").hidden = $("first").hidden = end; $("done").hidden = !end; $("why").hidden = true; $("bar").max = items.length; $("bar").value = Object.keys(labels).length; $("count").textContent = `${Math.min(at + 1, items.length)} / ${items.length}`; $("ask").textContent = end ? "" : `요청: ${x.intent}`; if (end) return;
+  $("a").src = "images/" + x.a; $("b").src = "images/" + x.b; $("r").src = `images/${x.id}.webp`; $("back").disabled = at === 0; $("good").classList.toggle("on", labels[x.id]?.verdict === "good"); $("bad").classList.toggle("on", labels[x.id]?.verdict === "bad"); };
+const put = (verdict, reason) => { labels[items[at].id] = { verdict, ...(reason && { reason }), at: new Date().toISOString() }; save(); at++; show(); };
+WHY.forEach((w, i) => { const k = document.createElement("button"); k.textContent = `${w} (${i + 1})`; k.onclick = () => put("bad", w); $("why").append(k); });
+$("good").onclick = () => put("good"); $("bad").onclick = () => { $("first").hidden = true; $("why").hidden = false; }; $("back").onclick = () => { at--; show(); }; $("again").onclick = () => { at = 0; show(); };
+addEventListener("keydown", (e) => { if (at >= items.length || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return; if (!$("why").hidden) { if (e.key === "Escape") show(); else if (WHY[e.key - 1]) put("bad", WHY[e.key - 1]); } else if (e.key === "1") $("good").click(); else if (e.key === "2") $("bad").click(); else if (e.key === "ArrowLeft" && at) $("back").click(); });
+(async () => { items = await (await fetch("items.json")).json(); labels = await (await fetch("labels.json")).json(); at = items.findIndex((x) => !labels[x.id]); if (at < 0) at = items.length; show(); })();
+</script></html>

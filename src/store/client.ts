@@ -64,14 +64,29 @@ export const ownVersions = {
 
 // --- requests --------------------------------------------------------------------
 
-export async function request(path: string, init?: RequestInit): Promise<any> {
+async function readLines(response: Response, onLine?: (line: any) => void): Promise<any> {
+  const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+  let rest = "";
+  let last: any = null;
+  for (;;) {
+    const { done, value = "" } = await reader.read();
+    const parts = (rest + value).split("\n");
+    rest = parts.pop()!;
+    for (const part of parts) onLine?.((last = JSON.parse(part)));
+    if (done) return last?.judge ? null : last; // cut off before the result
+  }
+}
+
+/** `onLine` hears every line of an answer that comes in lines; the last one is returned. */
+export async function request(path: string, init?: RequestInit, onLine?: (line: any) => void): Promise<any> {
   let response: Response;
   try {
     response = await fetch(path, init);
   } catch {
     throw new AppError("offline", "서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.");
   }
-  const data = await response.json().catch(() => null);
+  const inLines = response.ok && response.headers.get("content-type")?.startsWith("application/x-ndjson");
+  const data = await (inLines ? readLines(response, onLine) : response.json()).catch(() => null);
   if (!response.ok || !data) {
     throw new AppError(data?.code ?? "server", data?.message ?? `서버가 작업을 끝내지 못했습니다(${response.status}). 잠시 후 다시 시도해 주세요.`);
   }

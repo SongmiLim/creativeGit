@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { newId } from "../../server/store/db";
 import { installSchema } from "../../server/store/schema";
+import { fitsBase } from "../../server/loop";
 import { usesToday } from "../../server/store/usage";
 import type { NewProposal } from "../../server/store/rubrics";
 import { csv, markdown } from "../../src/store/runlog";
@@ -9,7 +10,7 @@ import type { UsedCriterion } from "../../server/types";
 import { ME, OWNER, OWNER_KEY, result, setup, tips, visitor } from "./helpers";
 
 const NEW = { label: "빛 방향", definition: "빛의 방향이 그대로인가?", requirement: "soft" as const, prompt: "Keep the light." };
-const STARTER = JSON.parse(readFileSync("rubrics/default-v1.json", "utf8")).criteria;
+const STARTER = JSON.parse(readFileSync("rubrics/default-v2.json", "utf8")).criteria;
 
 /** One result with a written feedback and a failed check, and a proposal the owner could record. */
 async function start() {
@@ -20,8 +21,8 @@ async function start() {
   const attemptId = newId();
   await merges.begin(ME, sessionId, { attemptId, mode: "initial" });
   await merges.record(ME, sessionId, attemptId, result(await put("one")), "succeeded");
-  await merges.check(ME, sessionId, attemptId, "shape_kept", "pass");
-  await merges.check(ME, sessionId, attemptId, "shape_kept", "needs_revision");
+  await merges.check(ME, sessionId, attemptId, "original_kept", "pass");
+  await merges.check(ME, sessionId, attemptId, "original_kept", "needs_revision");
   const second = newId();
   await merges.begin(ME, sessionId, { attemptId: second, mode: "revise", sourceAttemptId: attemptId, feedback: "빛이 반대쪽에서 와", author: "말랑한 수달" });
   await merges.record(ME, sessionId, second, result(await put("two")), "succeeded");
@@ -33,17 +34,23 @@ async function start() {
 }
 const used = (attempt: { parameters: Record<string, unknown> | null }) => attempt.parameters!.criteria as UsedCriterion[];
 
-test("the default file has 30 different criteria, 10 of them switched on, each with a sentence for the model", () => {
-  expect(STARTER).toHaveLength(30);
-  expect(STARTER.filter((c: any) => !c.startsOff)).toHaveLength(10);
-  for (const key of ["id", "label", "definition", "prompt"]) expect(new Set(STARTER.map((c: any) => c[key])).size, key).toBe(30);
+test("the default file has a set for each way of merging, all switched on, each with a sentence for the model", () => {
+  expect(STARTER).toHaveLength(14);
+  expect(((["A", "B", "mix"]) as const).map((base) => STARTER.filter((c: any) => !c.startsOff && fitsBase(c, base)).length)).toEqual([8, 8, 7]);
+  for (const key of ["id", "label", "definition", "prompt"]) expect(new Set(STARTER.map((c: any) => c[key])).size, key).toBe(14);
+});
+
+test("a check from before the new default set keeps its name", async () => {
+  const { db, rubrics, attemptId } = await start();
+  await db.transaction((tx) => tx.query("update attempts set feedback = replace(feedback::text, 'original_kept', 'shape_kept')::jsonb where id = $1", [attemptId]));
+  expect((await rubrics.manage(OWNER)).feedback[0]!.failed).toEqual(["형태 유지"]);
 });
 
 test("the overview has everyone's feedback and the last check on each result", async () => {
   const { state } = await start();
   expect(state.versions).toMatchObject([{ number: 1, author: "", criteria: STARTER }]);
-  expect(state.checks).toEqual({ shape_kept: { pass: 0, needs_revision: 1, uncertain: 0 } });
-  expect(state.feedback).toMatchObject([{ text: "빛이 반대쪽에서 와", author: "말랑한 수달", request: "합쳐 줘", failed: ["형태 유지"], kept: false, source: { attemptNumber: 1, projectName: "Loop Sculpture" } }]);
+  expect(state.checks).toEqual({ original_kept: { pass: 0, needs_revision: 1, uncertain: 0 } });
+  expect(state.feedback).toMatchObject([{ text: "빛이 반대쪽에서 와", author: "말랑한 수달", request: "합쳐 줘", failed: ["원래 모양과 재질 그대로"], kept: false, source: { attemptNumber: 1, projectName: "Loop Sculpture" } }]);
 });
 
 test("anyone can read the feedback of open projects, but no personal criteria and nothing hidden", async () => {
@@ -108,7 +115,7 @@ test("an attempt gets the criteria that are switched on, and keeps their wording
   const { rubrics, merges, sessionId, put } = await start();
   const mine = (await rubrics.addPersonal(ME, "그림자는 연하게", "Kim", null)).personal[0]!.id;
   const theirs = (await rubrics.addPersonal(visitor("other"), "남의 기준", "Lee", null)).personal[0]!.id;
-  const criteria = [mine, theirs, "clean_result", "shape_kept", "gone"];
+  const criteria = [mine, theirs, "finish_clean", "original_kept", "gone"];
   const run = async (request: object) => {
     const attemptId = newId();
     const job = await merges.begin(ME, sessionId, { attemptId, mode: "initial", criteria, ...request });
@@ -118,10 +125,12 @@ test("an attempt gets the criteria that are switched on, and keeps their wording
   const text = (id: string) => STARTER.find((c: any) => c.id === id).prompt;
   const first = await run({});
   const sent = ({ job }: { job: { criteria: { text: string }[] } }) => job.criteria.map((c) => c.text);
-  expect(sent(first), "common first; unknown ones and other people's are left out").toEqual([text("shape_kept"), text("clean_result"), "그림자는 연하게"]);
-  expect(used(first.attempt)).toMatchObject([{ id: "shape_kept", label: "형태 유지", personal: false }, { id: "clean_result" }, { id: mine, personal: true }]);
+  expect(sent(first), "common first; unknown ones and other people's are left out").toEqual([text("original_kept"), text("finish_clean"), "그림자는 연하게"]);
+  expect(used(first.attempt)).toMatchObject([{ id: "original_kept", label: "원래 모양과 재질 그대로", personal: false }, { id: "finish_clean" }, { id: mine, personal: true }]);
   expect(first.attempt.parameters, "the generator's own parameters stay").toMatchObject({ base: "A", size: 1 });
-  expect(sent(await run({ base: "mix" })), "nothing is kept as it was in a mix").toEqual([text("clean_result"), "그림자는 연하게"]);
+  expect(sent(await run({ base: "mix" })), "nothing is kept as it was in a mix").toEqual([text("finish_clean"), "그림자는 연하게"]);
+  expect(sent(await run({ base: "mix", criteria: ["original_kept", "both_visible"] }))).toEqual([text("both_visible")]);
+  expect(sent(await run({ criteria: ["original_kept", "both_visible"] })), "and nothing is blended otherwise").toEqual([text("original_kept")]);
 
   await rubrics.removePersonal(ME, mine);
   await rubrics.save(OWNER, 1, [NEW], "", "Kim");
@@ -132,7 +141,7 @@ test("an attempt gets the criteria that are switched on, and keeps their wording
 
 test("a proposal changes nothing until the owner decides, once", async () => {
   const { rubrics, proposal, item } = await start();
-  const proposed = await rubrics.addProposal(OWNER, proposal([item, { ...item, label: "형태", replaces: "shape_kept" }, { ...item, label: "거절할 것" }]));
+  const proposed = await rubrics.addProposal(OWNER, proposal([item, { ...item, label: "형태", replaces: "original_kept" }, { ...item, label: "거절할 것" }]));
   expect(proposed.versions).toHaveLength(1);
   expect(proposed.proposals[0]!).toMatchObject({ groups: [{ problem: "빛", coveredBy: null }], decisions: null });
   const { id } = proposed.proposals[0]!;
@@ -141,11 +150,11 @@ test("a proposal changes nothing until the owner decides, once", async () => {
   const decided = await rubrics.decide(OWNER, id, [{ ...yes, label: "빛 방향 유지" }, { ...yes, label: "형태" }, { ...yes, label: "거절할 것", accepted: false, reason: "취향" }], "Kim");
   const next = decided.versions[1]!;
   expect(next).toMatchObject({ number: 2, author: "Kim", proposalId: id });
-  expect(next.criteria).toHaveLength(31);
+  expect(next.criteria).toHaveLength(15);
   expect(next.criteria.at(-1)).toMatchObject({ label: "빛 방향 유지", prompt: "Keep the light." });
   const shape = next.criteria.find((c) => c.label === "형태")!;
-  expect(shape.id, "a reworded criterion is a new one").not.toBe("shape_kept");
-  expect(shape, "but stays in its place").toMatchObject({ group: "형태와 구도", onlyWithBase: true });
+  expect(shape.id, "a reworded criterion is a new one").not.toBe("original_kept");
+  expect(shape, "but stays in its place").toMatchObject({ group: "원래 그대로", onlyWithBase: true });
   expect(decided.versions[0]!.criteria, "old versions stay").toEqual(STARTER);
   expect(decided.proposals[0]!.decisions![2]).toMatchObject({ accepted: false, reason: "취향" });
   await expect(rubrics.decide(OWNER, id, [yes, yes, yes], "Kim")).rejects.toMatchObject({ code: "already_decided" });

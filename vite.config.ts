@@ -39,7 +39,10 @@ function localApi(env: Record<string, string | undefined>): Plugin {
         body: chunks.length ? Buffer.concat(chunks) : undefined,
       }),
     );
-    res.writeHead(response.status, Object.fromEntries(response.headers)).end(Buffer.from(await response.arrayBuffer()));
+    res.writeHead(response.status, Object.fromEntries(response.headers));
+    const reader = response.body?.getReader(); // passed on as it comes, like on Vercel
+    for (let part = await reader?.read(); part && !part.done; part = await reader!.read()) res.write(part.value);
+    res.end();
   };
   return {
     name: "local-api",

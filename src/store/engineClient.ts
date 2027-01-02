@@ -1,8 +1,9 @@
 // Talks to the AI steps on the server.
 import type { Base, MergeConfig } from "../../server/config";
 import type { Question } from "../../server/engine";
+import type { JudgeReport } from "../../server/handlers";
 import type { AppStatus, Attempt, Evaluation, Mode } from "../types";
-import { request } from "./client";
+import { AppError, request } from "./client";
 
 export type ImageInput = { role: "A" | "B" | "candidate"; assetId: string; png: Blob };
 export type MergeInput = { mode: Mode; intent: string; base: Base; feedback: string[]; criteria: string[]; sequence: number; images: ImageInput[] };
@@ -15,10 +16,11 @@ export type MergeOutput = Pick<Attempt, "model" | "isMock" | "seed" | "cost" | "
 export interface EngineClient {
   status(): Promise<AppStatus>;
   merge(input: MergeInput): Promise<MergeOutput>;
-  /** The candidate to judge is the last image. */
-  evaluate(input: MergeInput & { questions: Question[] }): Promise<Evaluation>;
+  /** The candidate to judge is the last image. `onJudge` hears each judge as soon as it is done. */
+  evaluate(input: MergeInput & { questions: Question[] }, onJudge?: (report: JudgeReport) => void): Promise<Evaluation>;
 }
 
+const LINES = "application/x-ndjson"; // the same as in server/handlers.ts, which must not end up in the browser
 const send = (path: string, body: FormData) => request(`/api/${path}`, { method: "POST", body });
 
 function form({ images, ...fields }: MergeInput & { questions?: Question[] }): FormData {
@@ -34,5 +36,9 @@ export const engineClient: EngineClient = {
     const { image, ...rest } = await send("merge", form(input));
     return { ...rest, image: new Blob([Uint8Array.from(atob(image), (c) => c.charCodeAt(0))]) };
   },
-  evaluate: (input) => send("evaluate", form(input)),
+  async evaluate(input, onJudge) {
+    const last = await request("/api/evaluate", { method: "POST", body: form(input), headers: { Accept: LINES } }, (line) => line.judge && onJudge?.(line.judge));
+    if (last.error) throw new AppError(last.error.code, last.error.message);
+    return last.result ?? last;
+  },
 };

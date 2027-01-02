@@ -1,0 +1,1 @@
+RESULT blends both pictures so that everything fits together. Light, shadows and the colors of objects may shift to suit the new scene: that is wanted, never a problem, and never counts as an unrequested change. The design of the objects, their parts and the direction they face should still match the originals, unless the request changes them.

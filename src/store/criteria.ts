@@ -1,6 +1,7 @@
 // Which criteria this browser has switched on or off. Only a choice for the next generation: what was
 // really sent is recorded with each attempt on the server.
 import type { Base, Criterion } from "../../server/config";
+import { fitsBase } from "../../server/loop";
 import type { CriteriaState } from "../types";
 
 const SWITCHES = "creative-git-criteria"; // id -> on; only those that differ from the default
@@ -32,5 +33,5 @@ export const asked = {
 
 export const isOn = (c: Pick<Criterion, "id" | "startsOff">, chosen: Switches) => chosen[c.id] ?? !c.startsOff;
 /** Common criteria that make sense for this base. */
-export const usable = ({ common }: CriteriaState, base: Base) => common.filter((c) => !(c.onlyWithBase && base === "mix"));
+export const usable = ({ common }: CriteriaState, base: Base) => common.filter((c) => fitsBase(c, base));
 export const switchedOn = (state: CriteriaState, chosen: Switches, base: Base) => [...usable(state, base), ...state.personal].filter((c) => isOn(c, chosen)).map((c) => c.id);

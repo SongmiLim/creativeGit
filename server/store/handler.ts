@@ -108,10 +108,10 @@ function localProject(raw: any): LocalProject {
 
 type Options = { db: Database; images: ImageStore; ownerKey?: string; dailyProjects?: number; starter?: Criterion[] };
 
-export function createStore({ db, images, ownerKey, dailyProjects = 30, starter = readRubric(process.cwd(), "default-v1").criteria }: Options) {
+export function createStore({ db, images, ownerKey, dailyProjects = 30, starter = readRubric(process.cwd(), "default-v2").criteria }: Options) {
   const repo = new Repository(db, images.publicBase);
   const merges = new Merges(db, starter);
-  const rubrics = new Rubrics(db, starter);
+  const rubrics = new Rubrics(db, starter, readRubric(process.cwd(), "default-v1").criteria);
   const assets = new Assets(db, images);
   const copies = new Copies(db, images, repo, assets);
   const created = new MemoryLimiter(dailyProjects * 20, dailyProjects);

@@ -183,7 +183,7 @@ function CriteriaTable({ criteria, checks }: { criteria: Criterion[]; checks: Ma
           const judged = pass + failed;
           return (
             <tr key={c.id}>
-              <td><b>{c.label}</b>{c.startsOff && <span className="hint"> · 처음엔 꺼짐</span>}<p className="hint">{c.definition}</p></td>
+              <td><b>{c.label}</b>{(c.onlyWithBase || c.onlyInMix) && <span className="hint"> · {c.onlyInMix ? "어우러지게 섞기" : "그대로 합치기"}</span>}{c.startsOff && <span className="hint"> · 처음엔 꺼짐</span>}<p className="hint">{c.definition}</p></td>
               <td><span className={`tag ${c.requirement === "hard" ? "warn" : ""}`}>{REQUIREMENT[c.requirement]}</span></td>
               <td title={`통과 ${pass}, 고쳐야 함 ${failed}, 모르겠음 ${uncertain}`}>
                 {judged ? <><b>{Math.round((pass / judged) * 100)}%</b><meter min={0} max={judged} value={pass} /><p className="hint">{judged}번 중 {pass}번</p></> : <span className="hint">아직 없음</span>}

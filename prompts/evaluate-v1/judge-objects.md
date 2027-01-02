@@ -1,0 +1,1 @@
+Your special task: the objects. Compare every object that was taken from A or B with the original, one at a time: the direction it faces, its angle, shape, color, material, and number of parts. Name every difference.

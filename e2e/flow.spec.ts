@@ -182,22 +182,22 @@ test("choose the base, collect feedback, and continue from a result only when as
   await question.getByRole("button", { name: "내 기준에 추가" }).click();
   await expect(question).toHaveCount(0);
   const picker = page.locator(".picker");
-  await expect(picker).toContainText("11개");
+  await expect(picker).toContainText("9개");
   await picker.locator("summary").click();
-  await picker.getByRole("button", { name: "선명함 유지" }).click();
-  await picker.getByRole("button", { name: /형태 유지/ }).click();
-  await expect(picker.locator("summary")).toContainText("11개");
+  await expect(picker.getByRole("button", { name: "오려 붙인 티 없음" }), "a question for blending").toHaveCount(0);
+  await picker.getByRole("button", { name: /원래 모양과 재질 그대로/ }).click();
+  await expect(picker.locator("summary")).toContainText("8개");
   await page.screenshot({ path: "test-results/picker.png" });
   await page.getByRole("button", { name: "피드백 없이 새로 만들기" }).click();
   await expect(page.getByRole("img", { name: "5번 결과" })).toBeVisible();
-  expect(said().criteria).toHaveLength(11);
-  expect(said().criteria).toContain("Keep the image sharp, without blur or noise.");
-  expect(said().criteria.join()).not.toContain("outline and proportions");
+  expect(said().criteria).toHaveLength(8);
+  expect(said().criteria).toContain("No broken, distorted, duplicated or blurry parts, and no added text.");
+  expect(said().criteria.join()).not.toContain("shape, pattern and material");
   expect(said().criteria.at(-1)).toBe("전체를 조금 밝게");
   await page.getByText("자세한 기록").click();
   await expect(page.locator(".candidate .record")).toContainText("전체를 조금 밝게");
   await picker.getByRole("button", { name: "전체를 조금 밝게 지우기" }).click();
-  await expect(picker.locator("summary")).toContainText("10개");
+  await expect(picker.locator("summary")).toContainText("7개");
 
   await blend.click();
   await page.getByRole("button", { name: "피드백 없이 새로 만들기" }).click();
@@ -490,6 +490,41 @@ test("the AI checks first: a weak image is made again before it is shown, and th
   await expect(page.getByRole("img", { name: "3번 결과" })).toBeVisible();
   expect(checks).toBe(2);
   await expect(review(page)).toContainText("AI 평가가 없습니다");
+});
+
+test("while an image is checked, each judge's score shows as soon as it is in", async ({ page }) => {
+  const questions = [{ id: "request_met", label: "요청과 피드백 반영", definition: "보이는가?", requirement: "hard" }];
+  const loop = { maxRetries: 0, passPercent: 95 };
+  const judges = [{ name: "물건", focus: "a" }, { name: "전체", focus: "b" }];
+  await page.route("**/api/status", (route) =>
+    route.fulfill({ json: { mock: { workflow: "mock-v0", inputMaxSide: 496, model: "mock" }, live: { workflow: "baseline-v3", inputMaxSide: 496, model: "@cf/x/fake-model", loop } } }));
+  await page.route("**/api/merge", (route) => route.fulfill({ json: {
+    image: readFileSync(image("c1")).toString("base64"), model: "@cf/x/fake-model", isMock: false, seed: 1, cost: null, parameters: {}, plan: null, prompt: "the prompt",
+    config: { workflow: { version: "baseline-v3", evaluator: { adapter: "cloudflare", judges }, loop }, promptVersion: "baseline-v2", prompts: {}, rubric: { version: "always-v0", criteria: questions } },
+  } }));
+  // Playwright can only answer in one piece, so the page's own fetch is replaced by one that answers in lines.
+  await page.addInitScript(() => {
+    const real = window.fetch;
+    window.fetch = (input, init) => String(input) !== "/api/evaluate" ? real(input, init) : Promise.resolve(new Response(new ReadableStream({
+      start: (c) => void ((window as any).line = (value: unknown) => value ? c.enqueue(new TextEncoder().encode(JSON.stringify(value) + "\n")) : c.close()),
+    }), { headers: { "Content-Type": "application/x-ndjson" } }));
+  });
+  const line = (value: unknown) => page.evaluate((v) => (window as any).line(v), value);
+  await page.reload();
+  await openDemoMerge(page);
+  await page.getByRole("button", { name: /^✧/ }).click();
+  const list = page.getByRole("list", { name: "채점자별 점수" });
+  await expect(list.getByText("채점 중…")).toHaveCount(2);
+  await line({ judge: { name: "전체", percent: 50, worst: "각도가 다릅니다." } });
+  await expect(list.getByRole("listitem").nth(1)).toContainText("50점");
+  await expect(list).toContainText("각도가 다릅니다.");
+  await expect(list.getByText("채점 중…")).toHaveCount(1);
+  await line({ judge: { name: "물건", percent: 100 } });
+  await expect(list).toContainText("100점");
+  const rows = [{ criterionId: "request_met", verdict: "needs_revision", score: 1, evidence: "각도가 다릅니다." }];
+  await line({ result: { rubricVersion: "always-v0", evaluatorModel: "@cf/x/judge", isMock: false, criteria: questions, rows, judges: [{ name: "물건", model: "m", rows: [{ ...rows[0], verdict: "pass", score: 2 }] }, { name: "전체", model: "m", rows }] } });
+  await line(null);
+  await expect(page.getByText("AI 점수 50")).toBeVisible();
 });
 
 test("generating waits until the server says whether AI is on, even if the first check fails", async ({ page }) => {

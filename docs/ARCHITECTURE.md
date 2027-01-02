@@ -57,9 +57,9 @@ Vercel 함수 ────▼─────────────────
 
 | | Mock | AI |
 |---|---|---|
-| workflow | `mock-v0` | `baseline-v3` (환경 변수로 변경) |
+| workflow | `mock-v0` | `baseline-v6` (환경 변수로 변경) |
 | 생성 | 준비된 이미지 | Cloudflare FLUX.2 klein 9B(하루 3장), 그다음 4B |
-| 평가 | 예시 문장 | Cloudflare Gemma 4 26B. 채점자 셋이 따로 채점(DL-035). 한 명에 약 27~32뉴런 |
+| 평가 | 예시 문장 | Cloudflare Gemma 4 26B. 채점자 셋이 따로 채점(DL-035). 한 명에 약 27~36뉴런. 원본이 그대로인지는 코드도 잰다(`server/pixels.ts`, DL-037) |
 | 쓰이는 때 | AI를 쓸 수 없는 서버이거나, AI 실패 후 사용자가 데모 이미지를 고를 때 | 서버에 키가 있고 하루 제한이 0이 아닐 때 기본값 |
 
 ### 자동 반복
@@ -73,6 +73,8 @@ generate.ts: merge ─▶ 이미지 저장 ─▶ evaluate ─▶ store.advance 
 - 다시 만들지는 `merges.advance`가 정한다. 채점 저장, 시도 종료, 다음 시도 시작이 한 트랜잭션이라 중간에 탭이 닫혀도 이미 받은 이미지가 남는다. 계산은 `server/loop.ts`의 순수 함수다.
 - 한 바퀴가 시도 하나다. `parameters.auto`(시작한 시도, 몇 번째)와 `parameters.notes`(AI가 고치라고 한 점)가 남는다.
 - 함수 하나가 60초를 넘을 수 없어 반복은 브라우저가 진행한다. 그래서 만드는 동안 탭을 열어 두어야 한다.
+
+- `/api/evaluate`는 `Accept: application/x-ndjson`이면 채점자 한 명이 끝날 때마다 한 줄씩 보내고, 마지막 줄에 결과나 오류를 보낸다. 기다리는 화면이 그 점수를 바로 보여 준다.
 
 ### 바꾸는 방법
 

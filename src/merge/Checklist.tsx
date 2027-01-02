@@ -1,3 +1,5 @@
+import type { Base } from "../../server/config";
+import { fitsBase } from "../../server/loop";
 import type { Attempt, CriteriaState, UsedCriterion, Verdict } from "../types";
 
 const OPTIONS: [Verdict, string][] = [["pass", "통과"], ["needs_revision", "고쳐야 함"], ["uncertain", "모르겠음"]];
@@ -9,7 +11,7 @@ export function Checklist({ attempt, criteria, readOnly, busy, onCheck, onManage
   const verdict = (id: string) => attempt.feedback.findLast((f) => f.type === "check" && f.criterionId === id)?.verdict ?? null;
   const used = (attempt.parameters?.criteria as UsedCriterion[] | undefined)?.map((c) => c.id);
   // The criteria this result was made with, and any that were checked.
-  const shown = criteria.common.filter((c) => verdict(c.id) || (!readOnly && (used ? used.includes(c.id) : !c.startsOff)));
+  const shown = criteria.common.filter((c) => verdict(c.id) || (!readOnly && (used ? used.includes(c.id) : !c.startsOff && fitsBase(c, (attempt.parameters?.base as Base | undefined) ?? "A"))));
   const done = shown.filter((c) => verdict(c.id)).length;
   return (
     <details className="record">

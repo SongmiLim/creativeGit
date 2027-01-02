@@ -1,0 +1,64 @@
+{
+  "version": "baseline-v4",
+  "description": "Like baseline-v3, but code also measures whether the starting picture was kept. When a request only adds or changes objects, the criteria in `pixels.criteria` get the lower of two scores: the middle one of the judges, and the code's (2 if at most `same` percent changed outside the largest single change, 1 up to `near`, otherwise 0). Not used for a blend, or when the request changes the light, the background or the materials. `sameAs` leaves out criteria that ask the same as another one.",
+  "inputMaxSide": 496,
+  "planner": null,
+  "generator": {
+    "adapter": "cloudflare",
+    "preferred": [
+      {
+        "model": "@cf/black-forest-labs/flux-2-klein-9b",
+        "perDay": 3
+      }
+    ],
+    "parameters": {
+      "model": "@cf/black-forest-labs/flux-2-klein-4b",
+      "maxSide": 1024
+    }
+  },
+  "evaluator": {
+    "adapter": "cloudflare",
+    "parameters": {
+      "model": "@cf/google/gemma-4-26b-a4b-it",
+      "maxTokens": 2400,
+      "temperature": 0
+    },
+    "prompt": "evaluate-v1",
+    "sameAs": {
+      "feature_added": "request_met",
+      "right_target": "nothing_else_changed"
+    },
+    "judges": [
+      {
+        "name": "물건",
+        "focus": "judge-objects"
+      },
+      {
+        "name": "배경과 빛",
+        "focus": "judge-scene"
+      },
+      {
+        "name": "전체",
+        "focus": "judge-whole"
+      }
+    ],
+    "pixels": {
+      "name": "원본 비교",
+      "criteria": [
+        "shape_kept",
+        "view_kept",
+        "color_kept",
+        "no_new_light"
+      ],
+      "same": 15,
+      "near": 35,
+      "fix": "Keep everything else exactly as in the starting picture: the same wall and floor colors, light, shadows and furniture."
+    }
+  },
+  "loop": {
+    "maxRetries": 2,
+    "passPercent": 90
+  },
+  "prompt": "baseline-v3",
+  "rubric": "always-v0"
+}

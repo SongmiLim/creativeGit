@@ -1,9 +1,9 @@
 // Shapes shared by the server and the screens.
 import type { Criterion, LoopSpec, MergeConfig, ProposalConfig } from "./config.js";
-import type { EvaluationRow, Question } from "./engine.js";
+import type { EvaluationRow, Judge, Question } from "./engine.js";
 import type { Note } from "./loop.js";
 
-export type { Criterion, EvaluationRow, LoopSpec, Note };
+export type { Criterion, EvaluationRow, Judge, LoopSpec, Note };
 
 export type Commit = {
   id: string;
@@ -70,7 +70,6 @@ export type Feedback = {
 export type Evaluation = { rubricVersion: string; evaluatorModel: string; isMock: boolean; rows: EvaluationRow[];
   criteria?: Question[]; // what was asked; missing on demo evaluations from before the AI check
   judges?: Judge[] }; // each judge's own answers; `rows` holds the lowest score of each criterion
-export type Judge = { name: string; model: string; rows: EvaluationRow[]; error?: string }; // error: this judge did not answer
 /** Kept in `parameters.auto` of an attempt that the AI check asked for, not a person. */
 export type Auto = { first: string; round: number }; // first: the attempt that started the loop
 

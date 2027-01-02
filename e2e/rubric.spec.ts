@@ -48,7 +48,7 @@ test("the owner sees everyone's feedback, gets a proposal, and what is accepted 
   await page.screenshot({ path: "test-results/records-owner.png" });
   await entry.click();
   await expect(page.getByRole("heading", { name: "공통 기준 관리" })).toBeVisible();
-  await expect(page.getByLabel("지금 기준")).toContainText("30개");
+  await expect(page.getByLabel("지금 기준")).toContainText("14개");
   await expect(page.locator(".feedback-list")).toContainText("그림자는 연하게");
   await expect(page.locator(".feedback-list")).toContainText("앞으로도 반영");
   await expect(page.getByText("기준을 제안받기 좋은 때입니다")).toBeVisible();
@@ -69,7 +69,7 @@ test("the owner sees everyone's feedback, gets a proposal, and what is accepted 
   await expect(group).toContainText(/\d+명 · \d+번/);
 
   await page.getByRole("button", { name: "직접 고치기" }).click();
-  await page.getByLabel("기준 31 이름").fill("빛과 그림자 방향");
+  await page.getByLabel("기준 15 이름").fill("빛과 그림자 방향");
   await page.getByLabel("바꾼 이유").fill("그림자도 포함");
   await page.getByRole("button", { name: "새 버전으로 저장하기" }).click();
   await expect(page.locator(".history")).toContainText("그림자도 포함");
@@ -79,13 +79,13 @@ test("the owner sees everyone's feedback, gets a proposal, and what is accepted 
 
   // The visitor's next image uses it, without doing anything.
   const { common, personal, isOwner } = await visitor.evaluate(async () => (await fetch("/api/store", { method: "POST", headers: { "X-Creative-Git-Key": localStorage.getItem("creative-git-key")! }, body: JSON.stringify({ call: "criteria", args: {} }) })).json());
-  expect([common.length, common.at(-1).label, personal.length, isOwner]).toEqual([31, "빛과 그림자 방향", 1, false]);
+  expect([common.length, common.at(-1).label, personal.length, isOwner]).toEqual([15, "빛과 그림자 방향", 1, false]);
   await visitor.context().close();
 
   await page.goto(`/#/${projectId}/${sessionId}`);
   await page.getByRole("group", { name: "시도 목록" }).getByRole("button").first().click();
   await page.getByText(/기준 체크 \d/).click();
-  const shape = page.getByRole("group", { name: "기준 체크" }).getByRole("group", { name: "형태 유지" });
+  const shape = page.getByRole("group", { name: "기준 체크" }).getByRole("group", { name: "원래 모양과 재질 그대로" });
   await shape.getByRole("button", { name: "고쳐야 함" }).click();
   await expect(shape.getByRole("button", { name: "고쳐야 함" })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "공통 기준 관리 →" }).click();
@@ -108,7 +108,7 @@ test("anyone downloads each record in three formats and can use the criteria pag
     const [file] = await Promise.all([visitor.waitForEvent("download"), dialog.getByRole("group", { name: record }).getByRole("button", { name: format }).click()]);
     return [file.suggestedFilename().split(".").pop(), await readFile(await file.path(), "utf8")] as const;
   };
-  for (const [record, text] of [["이 합치기 기록", "합쳐 줘"], ["이 프로젝트 기록", "색이 달라"], ["모두의 피드백", "색이 달라"], ["공통 기준", "형태 유지"]] as const) {
+  for (const [record, text] of [["이 합치기 기록", "합쳐 줘"], ["이 프로젝트 기록", "색이 달라"], ["모두의 피드백", "색이 달라"], ["공통 기준", "원래 모양과 재질 그대로"]] as const) {
     for (const [format, extension] of [["엑셀", "csv"], ["JSON", "json"], ["Markdown", "md"]] as const) {
       const [got, content] = await save(record, format);
       expect(got).toBe(extension);
