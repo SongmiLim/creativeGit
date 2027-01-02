@@ -1,0 +1,200 @@
+[
+ {
+  "id": "s01",
+  "a": "src-alley-A.webp",
+  "b": "src-alley-B.webp",
+  "base": "A",
+  "intent": "A의 골목과 건물은 그대로 두고 B의 노을빛 분위기로 바꿔줘",
+  "kind": "조명",
+  "source": "alley-1",
+  "model": "@cf/black-forest-labs/flux-2-klein-4b",
+  "seed": 238072119
+ },
+ {
+  "id": "s02",
+  "a": "src-vase-A.webp",
+  "b": "src-vase-B.webp",
+  "base": "A",
+  "intent": "A의 화병 모양은 그대로 두고 B의 두드린 황동 재질을 입혀줘",
+  "kind": "재질",
+  "source": "vase-1",
+  "model": "@cf/black-forest-labs/flux-2-klein-4b",
+  "seed": 1864073709
+ },
+ {
+  "id": "s03",
+  "a": "src-cake-A.webp",
+  "b": "src-cake-B.webp",
+  "base": "A",
+  "intent": "A의 케이크와 접시는 그대로 두고 B의 딸기 세 개를 케이크 위에 올려줘",
+  "kind": "물건",
+  "source": "cake-1",
+  "model": "@cf/black-forest-labs/flux-2-klein-4b",
+  "seed": 1173512550
+ },
+ {
+  "id": "s04",
+  "a": "src-loop-A.webp",
+  "b": "src-loop-B.webp",
+  "base": "mix",
+  "intent": "A의 비대칭 고리와 B의 색과 재질을 섞어 새 조형물을 만들어줘",
+  "kind": "섞기",
+  "source": "loop-1",
+  "model": "@cf/black-forest-labs/flux-2-klein-4b",
+  "seed": 1109968360
+ },
+ {
+  "id": "s05",
+  "a": "src-perfume-A.webp",
+  "b": "src-perfume-B.webp",
+  "base": "mix",
+  "intent": "A의 향수병과 B의 꽃을 한 장의 광고 사진처럼 어우러지게 섞어줘",
+  "kind": "섞기",
+  "source": "perfume-1",
+  "model": "@cf/black-forest-labs/flux-2-klein-4b",
+  "seed": 596099626
+ },
+ {
+  "id": "s06",
+  "a": "src-cake-A.webp",
+  "b": "src-cake-B.webp",
+  "base": "A",
+  "intent": "A의 케이크와 접시는 그대로 두고 B의 딸기 세 개를 케이크 위에 올려줘",
+  "kind": "물건",
+  "source": "cake-2",
+  "model": "@cf/black-forest-labs/flux-2-klein-4b",
+  "seed": 1409266626
+ },
+ {
+  "id": "s07",
+  "a": "src-shoe-A.webp",
+  "b": "src-shoe-B.webp",
+  "base": "A",
+  "intent": "A의 운동화 모양은 그대로 두고 B의 꽃무늬 천을 운동화 겉면에 입혀줘",
+  "kind": "재질",
+  "source": "shoe-1",
+  "model": "@cf/black-forest-labs/flux-2-klein-4b",
+  "seed": 1496286742
+ },
+ {
+  "id": "s08",
+  "a": "src-cafe-A.webp",
+  "b": "src-cafe-B.webp",
+  "base": "A",
+  "intent": "A의 카페 테이블은 그대로 두고 B의 빨간 주전자를 테이블 위에 올려줘",
+  "kind": "물건",
+  "source": "cafe-1",
+  "model": "@cf/black-forest-labs/flux-2-klein-4b",
+  "seed": 1708144162
+ },
+ {
+  "id": "s09",
+  "a": "src-stones-A.webp",
+  "b": "src-stones-B.webp",
+  "base": "A",
+  "intent": "A의 쌓은 돌은 그대로 두고 B의 해 질 녘 빛과 배경으로 바꿔줘",
+  "kind": "조명",
+  "source": "stones-1",
+  "model": "@cf/black-forest-labs/flux-2-klein-4b",
+  "seed": 1564944665
+ },
+ {
+  "id": "s10",
+  "a": "src-deer-A.webp",
+  "b": "src-deer-B.webp",
+  "base": "mix",
+  "intent": "A의 사슴을 B의 수채화 숲에 어우러지게 그려줘",
+  "kind": "섞기",
+  "source": "deer-1",
+  "model": "@cf/black-forest-labs/flux-2-klein-4b",
+  "seed": 680071869
+ },
+ {
+  "id": "s11",
+  "a": "src-dog-A.webp",
+  "b": "src-dog-B.webp",
+  "base": "A",
+  "intent": "A의 강아지와 바닷가는 그대로 두고 B의 밀짚모자를 강아지 머리에 씌워줘",
+  "kind": "물건",
+  "source": "dog-1",
+  "model": "@cf/black-forest-labs/flux-2-klein-4b",
+  "seed": 892905907
+ },
+ {
+  "id": "s12",
+  "a": "src-lake-A.webp",
+  "b": "src-lake-B.webp",
+  "base": "A",
+  "intent": "A의 호수 풍경은 그대로 두고 B의 빨간 카누를 물 위에 띄워줘",
+  "kind": "물건",
+  "source": "lake-1",
+  "model": "@cf/black-forest-labs/flux-2-klein-4b",
+  "seed": 1259222008
+ },
+ {
+  "id": "s13",
+  "a": "src-shoe-A.webp",
+  "b": "src-shoe-B.webp",
+  "base": "A",
+  "intent": "A의 운동화 모양은 그대로 두고 B의 꽃무늬 천을 운동화 겉면에 입혀줘",
+  "kind": "재질",
+  "source": "shoe-2",
+  "model": "@cf/black-forest-labs/flux-2-klein-4b",
+  "seed": 1682234734
+ },
+ {
+  "id": "s14",
+  "a": "src-bike-A.webp",
+  "b": "src-bike-B.webp",
+  "base": "A",
+  "intent": "A의 거리는 그대로 두고 B의 민트색 자전거를 벽 앞에 세워줘",
+  "kind": "물건",
+  "source": "bike-1",
+  "model": "@cf/black-forest-labs/flux-2-klein-4b",
+  "seed": 1540831243
+ },
+ {
+  "id": "s15",
+  "a": "src-cafe-A.webp",
+  "b": "src-cafe-B.webp",
+  "base": "A",
+  "intent": "A의 카페 테이블은 그대로 두고 B의 빨간 주전자를 테이블 위에 올려줘",
+  "kind": "물건",
+  "source": "cafe-2",
+  "model": "@cf/black-forest-labs/flux-2-klein-4b",
+  "seed": 881723232
+ },
+ {
+  "id": "s16",
+  "a": "src-dog-A.webp",
+  "b": "src-dog-B.webp",
+  "base": "A",
+  "intent": "A의 강아지와 바닷가는 그대로 두고 B의 밀짚모자를 강아지 머리에 씌워줘",
+  "kind": "물건",
+  "source": "dog-2",
+  "model": "@cf/black-forest-labs/flux-2-klein-4b",
+  "seed": 764795253
+ },
+ {
+  "id": "s17",
+  "a": "src-bike-A.webp",
+  "b": "src-bike-B.webp",
+  "base": "A",
+  "intent": "A의 거리는 그대로 두고 B의 민트색 자전거를 벽 앞에 세워줘",
+  "kind": "물건",
+  "source": "bike-2",
+  "model": "@cf/black-forest-labs/flux-2-klein-4b",
+  "seed": 545712559
+ },
+ {
+  "id": "s18",
+  "a": "src-fox-A.webp",
+  "b": "src-fox-B.webp",
+  "base": "mix",
+  "intent": "A의 여우와 B의 종이접기 표현을 섞어 종이로 접은 여우를 만들어줘",
+  "kind": "섞기",
+  "source": "fox-1",
+  "model": "@cf/black-forest-labs/flux-2-klein-4b",
+  "seed": 988916439
+ }
+]

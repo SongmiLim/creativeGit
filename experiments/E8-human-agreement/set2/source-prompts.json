@@ -1,0 +1,52 @@
+[
+ {
+  "id": "cafe",
+  "A": "Photo of an empty round wooden cafe table on a terrace with two chairs, brick wall and green plants behind, soft daylight",
+  "B": "Product photo of a glossy red enamel teapot with a curved spout pointing left and a wooden handle, on a plain light gray background"
+ },
+ {
+  "id": "dog",
+  "A": "Photo of a small white fluffy dog sitting on a sandy beach facing the camera, calm sea behind, sunny day",
+  "B": "Product photo of a straw sun hat with a wide brim and a dark blue ribbon, on a plain white background"
+ },
+ {
+  "id": "lake",
+  "A": "Landscape photo of a calm mountain lake with pine forest and snowy peaks reflected in the water, morning light, no boats",
+  "B": "Photo of an empty red wooden canoe seen from the side with its bow pointing right, on a plain pale background"
+ },
+ {
+  "id": "bike",
+  "A": "Photo of a quiet old European street with a yellow plaster wall, a green door and a stone pavement, daylight, no people, no vehicles, no signs",
+  "B": "Product photo of a mint green city bicycle with a brown leather saddle and a front wicker basket, seen from the side, front wheel pointing right, white background"
+ },
+ {
+  "id": "cake",
+  "A": "Food photo of a plain round white cream cake on a blue ceramic plate on a dark wooden table, nothing on top of the cake",
+  "B": "Photo of exactly three fresh red strawberries with green leaves on a plain white background"
+ },
+ {
+  "id": "alley",
+  "A": "Photo of a narrow alley between white houses with potted plants and blue window shutters, overcast flat daylight, no people, no signs",
+  "B": "Photo of a wheat field at sunset with a warm orange and pink sky and long golden light"
+ },
+ {
+  "id": "shoe",
+  "A": "Product photo of one plain white canvas sneaker with white laces, side view, toe pointing left, no logo, light gray background",
+  "B": "Flat close-up of cotton fabric with a pattern of small blue and yellow flowers on a cream background, filling the whole image"
+ },
+ {
+  "id": "deer",
+  "A": "Photo of a brown deer with antlers standing in profile on a grass field, daylight",
+  "B": "Loose watercolor painting of a misty green and blue forest with visible paper texture and paint drips, no animals"
+ },
+ {
+  "id": "fox",
+  "A": "Photo of a red fox sitting in the snow facing the camera, full body",
+  "B": "Photo of an origami crane folded from teal patterned paper with sharp creases, on a beige background"
+ },
+ {
+  "id": "perfume",
+  "A": "Product photo of a square clear glass perfume bottle with amber liquid and a black cap, no label, no text, plain gray background",
+  "B": "Photo of large pink and white peonies in full bloom with soft morning light and water drops"
+ }
+]
